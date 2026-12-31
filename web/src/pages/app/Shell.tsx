@@ -5,7 +5,9 @@ import { Icon } from "../../ui/icons";
 import { SHOTS, useStage } from "../../three/store";
 
 const LINKS = [
+  { to: "/app/connect", label: "Connect", icon: Icon.connect },
   { to: "/app", end: true, label: "Overview", icon: Icon.overview },
+  { to: "/app/intelligence", label: "Intelligence v2", icon: Icon.intel },
   { to: "/app/devices", label: "Devices", icon: Icon.devices },
   { to: "/app/consent", label: "Sharing", icon: Icon.consent },
   { to: "/app/sync", label: "Sync", icon: Icon.sync },

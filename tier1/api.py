@@ -24,6 +24,8 @@ from .consent import ConsentStore
 from .crypto import InstallPepper
 from .db import Database
 from .egress import Egress, PIILeakError
+from .intelligence import DEFAULT_PARAMS, PARAM_INFO, Intelligence
+from .pairing import Pairing
 from .sync_engine import SyncEngine
 from .vault import AuthError, Session, Vault
 
@@ -76,6 +78,24 @@ class Chat(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
 
+class PairStart(BaseModel):
+    adapter_id: str
+    params: dict = {}
+
+
+class PairSelect(BaseModel):
+    address: str
+
+
+class V2Run(BaseModel):
+    pull: bool = False
+
+
+class V2Params(BaseModel):
+    params: dict = {}
+    reset: bool = False
+
+
 class HCPermissions(BaseModel):
     granted_permissions: list[str]
     first_granted_at: str | None = None
@@ -92,11 +112,20 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
     egress = Egress(db, vault, consent, settings.tier2_url, settings.tier2_hmac_secret, settings.egress_raw,
                     transport=tier2_transport)
 
-    app = FastAPI(title="Tier 1 Device Ingestion & Local Vault", version="1.1.0")
+    app = FastAPI(title="Tier 1 Device Ingestion & Local Vault", version="1.2.0")
     app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["*"],
                        allow_headers=["Authorization", "Content-Type"])
     app.state.db, app.state.vault, app.state.engine, app.state.egress = db, vault, engine, egress
     app.state.consent, app.state.registry, app.state.settings = consent, registry, settings
+    try:
+        from .adapters.ble_gatt import listen as _ble_listen
+        from .adapters.ble_gatt import scan as _ble_scan
+        import bleak  # noqa: F401
+    except ImportError:
+        _ble_scan = _ble_listen = None
+    pairing = Pairing(db, engine, registry, ble_scan=_ble_scan, ble_listen=_ble_listen)
+    intel = Intelligence(db, registry, engine)
+    app.state.pairing, app.state.intel = pairing, intel
 
     def session(authorization: str | None = Header(None)) -> Session:
         token = (authorization or "").removeprefix("Bearer ").strip()
@@ -301,7 +330,11 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
     def chat(b: Chat, s: Session = Depends(session)):
         import os
 
-        from .assistant import answer
+        from .assistant import answer, is_v2_question, v2_answer
+        if is_v2_question(b.question):
+            text = v2_answer(b.question, intel.latest_or_run(s, s.account_id))
+            if text:
+                return {"answer": text, "source": "vault"}
         return answer(db, s.account_id, b.question, os.getenv("TIER1_LLM_URL"), os.getenv("TIER1_LLM_MODEL"))
 
     # ------------------------------------------------------------------ egress
@@ -369,6 +402,69 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
 
         threading.Thread(target=run, daemon=True).start()
         return {"listening": cid, "seconds": seconds}
+
+    # ------------------------------------------------------------------ pairing (guided connect flows)
+    @app.post("/api/pair")
+    def pair_start(b: PairStart, s: Session = Depends(session)):
+        try:
+            return pairing.start(s, b.adapter_id, b.params)
+        except KeyError as e:
+            _err(e, 404)
+        except PermissionError as e:
+            _err(e, 409)
+
+    @app.get("/api/pair/{sid}")
+    def pair_view(sid: str, s: Session = Depends(session)):
+        try:
+            return pairing.view(s, sid)
+        except KeyError as e:
+            _err(e, 404)
+
+    @app.post("/api/pair/{sid}/select")
+    def pair_select(sid: str, b: PairSelect, s: Session = Depends(session)):
+        try:
+            return pairing.select(s, sid, b.address)
+        except KeyError as e:
+            _err(e, 404)
+
+    @app.post("/api/pair/{sid}/check")
+    def pair_check(sid: str, s: Session = Depends(session)):
+        try:
+            return pairing.check(s, sid)
+        except KeyError as e:
+            _err(e, 404)
+
+    @app.post("/api/pair/{sid}/cancel")
+    def pair_cancel(sid: str, s: Session = Depends(session)):
+        try:
+            return pairing.cancel(s, sid)
+        except KeyError as e:
+            _err(e, 404)
+
+    # ------------------------------------------------------------------ intelligence v2
+    @app.get("/api/v2/params")
+    def v2_params(s: Session = Depends(session)):
+        return {"params": intel.params(s.account_id), "defaults": DEFAULT_PARAMS, "info": PARAM_INFO}
+
+    @app.put("/api/v2/params")
+    def v2_set_params(b: V2Params, s: Session = Depends(session)):
+        try:
+            p = intel.set_params(s.account_id, b.params, reset=b.reset)
+        except ValueError as e:
+            _err(e, 422)
+        return {"params": p, "defaults": DEFAULT_PARAMS, "info": PARAM_INFO}
+
+    @app.post("/api/v2/run")
+    def v2_run(b: V2Run, s: Session = Depends(session)):
+        return intel.run(s, s.account_id, pull=b.pull, trigger="pull and run" if b.pull else "run")
+
+    @app.get("/api/v2/latest")
+    def v2_latest(s: Session = Depends(session)):
+        return intel.latest_or_run(s, s.account_id)
+
+    @app.get("/api/v2/history")
+    def v2_history(s: Session = Depends(session)):
+        return intel.history(s.account_id)
 
     # The cinematic web app (web/dist) when built; otherwise the classic page.
     if (WEB_DIST / "index.html").exists():

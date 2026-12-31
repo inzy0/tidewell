@@ -10,6 +10,8 @@ import SignIn from "./pages/SignIn";
 import Shell from "./pages/app/Shell";
 import Overview from "./pages/app/Overview";
 import Devices from "./pages/app/Devices";
+import Connect from "./pages/app/Connect";
+import Intelligence from "./pages/app/Intelligence";
 import Consent from "./pages/app/Consent";
 import Sync from "./pages/app/Sync";
 import Outbox from "./pages/app/Outbox";
@@ -142,6 +144,8 @@ function Site() {
           <Route path="/signin" element={<SignIn />} />
           <Route path="/app" element={<RequireAuth><Shell /></RequireAuth>}>
             <Route index element={<Overview />} />
+            <Route path="connect" element={<Connect />} />
+            <Route path="intelligence" element={<Intelligence />} />
             <Route path="devices" element={<Devices />} />
             <Route path="consent" element={<Consent />} />
             <Route path="sync" element={<Sync />} />

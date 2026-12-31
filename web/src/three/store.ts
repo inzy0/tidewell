@@ -7,7 +7,7 @@ import type { DeviceKind } from "./devices/Devices";
 
 export type SceneName = "world" | "studio";
 export type Quality = "cinematic" | "balanced" | "light";
-export type ShotName = "overview" | "devices" | "consent" | "sync" | "outbox" | "assistant" | "signin";
+export type ShotName = "overview" | "connect" | "intelligence" | "devices" | "consent" | "sync" | "outbox" | "assistant" | "signin";
 
 export interface Shot { device: DeviceKind; cam: [number, number, number]; look: [number, number, number]; side: "left" | "right" | "center" }
 
@@ -15,6 +15,8 @@ export interface Shot { device: DeviceKind; cam: [number, number, number]; look:
 // panel goes; the camera aims past the pedestal toward that side, so the device lands opposite the text.
 export const SHOTS: Record<ShotName, Shot> = {
   overview: { device: "watch", cam: [-2.25, 1.4, 5.86], look: [1.35, 0.85, 0], side: "right" },
+  connect: { device: "watch", cam: [-2.25, 1.4, 5.86], look: [1.35, 0.85, 0], side: "right" },
+  intelligence: { device: "watch", cam: [0.0, 3.2, 11.5], look: [0, 0.9, 0], side: "center" },
   devices: { device: "watch", cam: [0.0, 1.78, 8.78], look: [0, 0.8, 0], side: "right" },
   consent: { device: "ring", cam: [2.59, 1.65, 4.76], look: [-1.55, 0.8, 0], side: "left" },
   sync: { device: "strap", cam: [-2.98, 1.79, 5.37], look: [1.35, 0.75, 0], side: "right" },

@@ -4,7 +4,7 @@ from ..config import Settings
 from .base import DeviceAdapter
 from .ble_gatt import PROFILE_CHARS, BleGattAdapter
 from .file_import import FileImportAdapter
-from .mock import MockAdapter
+from .mock import MockAdapter, MockTrainingWatch
 from .open_wearables import PROVIDERS, OpenWearablesAdapter, OpenWearablesClient
 from .os_aggregator import HealthConnectAdapter, HealthKitAdapter
 
@@ -29,6 +29,7 @@ class Registry:
             self.add(MockAdapter("mock:oura_cloud", "cloud_oauth", "mock_oura", "Demo: ring via vendor cloud",
                                  "Oura Gen4", metrics=("heart_rate", "resting_hr", "sleep"), hr_lag_s=40,
                                  device_type="ring"))
+            self.add(MockTrainingWatch())
 
     def add(self, a: DeviceAdapter):
         self.adapters[a.adapter_id] = a

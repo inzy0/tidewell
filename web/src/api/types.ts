@@ -99,3 +99,51 @@ export interface SyncReport {
   message: string | null;
   streams: { stream: string; mode: string; fetched: number; stored: number; health: string; reason: string; error: string | null }[];
 }
+
+// ---------------------------------------------------------------- pairing
+export type PairMode = "simulated" | "ble" | "oauth" | "phone" | "file";
+export type StepState = "pending" | "active" | "done" | "failed" | "skipped";
+export interface PairStep { key: string; label: string; state: StepState; detail: string | null; at: string | null }
+export interface BleCandidate { address: string; name: string | null; rssi: number | null; profiles: string[] }
+export interface PairSession {
+  session_id: string; adapter_id: string; name: string; mode: PairMode;
+  state: "running" | "success" | "failed" | "cancelled"; created_at: string; steps: PairStep[];
+  connection_id: string | null; candidates: BleCandidate[] | null; code: string | null; authorization_url: string | null;
+  result: { readings: number; metrics: { metric: Metric; label: string; n: number }[]; first_at: string; last_at: string } | null;
+  error: string | null; params: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------- intelligence v2
+export interface ParamInfo { label: string; unit: string; min: number; max: number; stage: string }
+export interface V2Params { params: Record<string, number>; defaults: Record<string, number>; info: Record<string, ParamInfo> }
+export interface V2Stage { name: string; status: "ok" | "failed" | "skipped"; ms: number; summary: string }
+export interface Point { date: string; value: number }
+export interface PhysEntry {
+  key: string; metric: string; label: string; unit: string; latest: Point; days: number; series: Point[];
+  baseline: { mean: number; sd: number; n: number } | null; z: number | null;
+  trend: { per_week: number; ci: [number, number]; n: number; p: number; direction: "up" | "down" | "flat" } | null;
+}
+export interface MonConn { connection_id: string; adapter_id: string; name: string; status: string; readings: number; last_reading_at: string | null; freshness_hours: number | null; stream_health: string[]; state: "ok" | "warn" | "bad" }
+export interface MonMetric { metric: string; label: string; active: number; superseded: number; flagged: number; sources: number; days_with_data: number | null; coverage: number | null; last_reading_at: string | null; freshness_hours: number | null; state: "ok" | "warn" }
+export interface RelPair { a: string; b: string; lag: 0 | 1; a_label: string; b_label: string; rho: number; p: number; q: number; n: number; ci: [number, number]; kept: boolean; strength: string; points: [number, number][] }
+export interface ReadinessComp { key: string; label: string; weight: number; z: number | null; signed_clipped_z?: number; contribution: number | null }
+export interface GraphNode { id: string; kind: "source" | "metric" | "derived"; label: string; value: number | null; unit: string; state: string; z?: number | null }
+export interface GraphEdge { from: string; to: string; kind: "feeds" | "formula" | "correlation"; label: string; weight?: number; lag?: number; rho?: number; q?: number; n?: number }
+export interface Insight { level: "info" | "watch" | "alert"; stage: string; refs: string[]; text: string }
+export interface V2Run {
+  version: 2; run_id: string; trigger: string; started_at: string; finished_at: string; fingerprint: string; reused?: boolean; demo?: boolean;
+  params: Record<string, number>; param_info: Record<string, ParamInfo>; formulas: Record<string, string>; stages: V2Stage[];
+  monitoring: { connections: MonConn[]; metrics: MonMetric[] } | null;
+  physiology: Record<string, PhysEntry> | null;
+  performance: {
+    workouts: number; estimated_intensity: number;
+    load: { series: Point[]; today: number; acute_mean: number; chronic_mean: number; history_days: number } | null;
+    acwr: { value: number | null; band: [number, number]; state: string | null; note: string | null } | null;
+    fitness: { value: number; series: number[] } | null; fatigue: { value: number; series: number[] } | null; form: { value: number } | null;
+    readiness: { score: number | null; band?: string; components: ReadinessComp[]; series?: Point[]; note?: string } | null;
+  } | null;
+  relationships: { tested: number; kept: number; pairs: RelPair[]; series: string[]; too_short: string[] } | null;
+  graph: { nodes: GraphNode[]; edges: GraphEdge[] };
+  insights: Insight[] | null; disclaimer: string;
+}
+export interface V2HistoryItem { run_id: string; created_at: string; trigger: string; stages_ok: number; stages: number; insights: number; readiness: number | null; relationships: number }

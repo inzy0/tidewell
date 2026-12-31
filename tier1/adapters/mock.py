@@ -142,3 +142,98 @@ class MockAdapter(DeviceAdapter):
 
     def revoke(self, ctx):
         return None
+
+
+class MockTrainingWatch(MockAdapter):
+    """A simulated sport watch with day-level physiology, for trying the v2 engine.
+
+    Each local day draws a workout (or rest), a night's sleep and morning readings from a seeded
+    generator, with built-in couplings so the engine has something real to find:
+        HRV_d  = 48 + 7.5 * (sleep_d - 7 h) - 0.09 * load_(d-1) + noise
+        RHR_d  = 56 - 1.8 * (sleep_d - 7 h) + 0.035 * load_(d-1) + noise
+        resp_d = 14.2 + 0.08 * (RHR_d - 56) + noise
+    Temperature, SpO2 and steps are independent of the rest. load is Banister TRIMP with
+    HRmax 190 and HRrest 56. The numbers are invented; they only need to be plausible.
+    """
+
+    METRICS_ = ("hrv_rmssd", "resting_hr", "respiratory_rate", "body_temperature", "spo2", "sleep", "workout", "steps")
+
+    def __init__(self, adapter_id="mock:training_watch", seed="subject-a"):
+        super().__init__(adapter_id, "cloud_oauth", "mock_sport_watch", "Demo: sport watch with training",
+                         "Forerunner-like", metrics=self.METRICS_, seed=seed, device_type="watch")
+
+    def _day(self, d) -> dict:
+        u = lambda k: _u(f"{self.seed}{k}{d}")  # noqa: E731
+        workout = None
+        if u("wo") < 0.62:
+            dur = 30 + 60 * u("wd")
+            hr = 118 + 45 * u("wh")
+            hrr = min(1.0, max(0.0, (hr - 56) / (190 - 56)))
+            workout = {"dur_min": round(dur), "avg_hr": round(hr), "load": dur * hrr * 0.64 * math.exp(1.92 * hrr)}
+        return {"workout": workout, "sleep_h": 5.9 + 2.3 * u("sl"), "steps": int(5500 + 6500 * u("st")),
+                "n_hrv": u("hv") - 0.5, "n_rhr": u("rh") - 0.5, "n_rr": u("rr") - 0.5,
+                "temp": 36.55 + 0.25 * (u("tp") - 0.5), "spo2": 96.8 + 1.2 * (u("o2") - 0.5)}
+
+    def _gen(self, metric, start, end, tzs):
+        tz = parse_offset(tzs)
+        out = []
+        d = (start.astimezone(tz) - timedelta(days=1)).date()
+        while True:
+            day0 = datetime(d.year, d.month, d.day, tzinfo=tz)
+            if day0 >= end:
+                break
+            today, yday = self._day(d), self._day(d - timedelta(days=1))
+            prev_load = yday["workout"]["load"] if yday["workout"] else 0.0
+            ds = today["sleep_h"] - 7
+            hrv = 48 + 7.5 * ds - 0.09 * prev_load + 8 * today["n_hrv"]
+            rhr = 56 - 1.8 * ds + 0.035 * prev_load + 2.4 * today["n_rhr"]
+            rows = {
+                "hrv_rmssd": [(day0 + timedelta(hours=7), {"type": "hrv", "ms": round(hrv, 1)})],
+                "resting_hr": [(day0 + timedelta(hours=7, minutes=5), {"type": "rhr", "bpm": round(rhr, 1)})],
+                "respiratory_rate": [(day0 + timedelta(hours=6, minutes=50),
+                                      {"type": "resp", "brpm": round(14.2 + 0.08 * (rhr - 56) + 0.8 * today["n_rr"], 2)})],
+                "body_temperature": [(day0 + timedelta(hours=6, minutes=55), {"type": "temp", "c": round(today["temp"], 2)})],
+                "spo2": [(day0 + timedelta(hours=6, minutes=45), {"type": "spo2", "pct": round(today["spo2"], 1)})],
+                "steps": [(day0 + timedelta(hours=7), {"type": "steps", "end_h": 22, "count": today["steps"]
+                                                        + (2500 if today["workout"] else 0)})],
+            }
+            s1 = day0 + timedelta(hours=7)
+            s0 = s1 - timedelta(hours=today["sleep_h"], minutes=20)
+            rows["sleep"] = [(s0, {"type": "sleep", "start": iso_utc(s0), "end": iso_utc(s1),
+                                   "stages_min": {"awake": 20, "light": round(today["sleep_h"] * 60 * 0.52),
+                                                  "deep": round(today["sleep_h"] * 60 * 0.22),
+                                                  "rem": round(today["sleep_h"] * 60 * 0.26)}})]
+            if today["workout"]:
+                w0 = day0 + timedelta(hours=18)
+                rows["workout"] = [(w0, {"type": "workout", "start": iso_utc(w0),
+                                         "end": iso_utc(w0 + timedelta(minutes=today["workout"]["dur_min"])),
+                                         "avg_hr": today["workout"]["avg_hr"], "sport": "running"})]
+            for t, p in rows.get(metric, []):
+                if start <= t < end:
+                    if "t" not in p and p["type"] not in ("sleep", "workout"):
+                        p["t"] = iso_utc(t)
+                    out.append(p)
+            d += timedelta(days=1)
+        return out
+
+    def normalize(self, item, ctx):
+        p = item.payload
+        tzs = ctx.permission_meta.get("tz", "+05:30")
+        src = Source(self.bridge, self.provider, self.device_model, self.device_type, self.app)
+        simple = {"hrv": ("hrv_rmssd", "ms", "ms"), "resp": ("respiratory_rate", "brpm", "brpm"),
+                  "temp": ("body_temperature", "c", "degC"), "spo2": ("spo2", "pct", "%")}
+        if p["type"] in simple:
+            m, key, unit = simple[p["type"]]
+            t = parse_dt(p["t"])
+            return [CanonicalRecord(m, "sample", t, t, to_canonical(m, p[key], unit), src,
+                                    Quality(0.85, method="provider_computed"), tz_offset=tzs)]
+        if p["type"] == "steps":
+            t = parse_dt(p["t"])
+            t1 = t + timedelta(hours=p["end_h"] - 7)
+            return [CanonicalRecord("steps", "interval", t, t1, float(p["count"]), src, Quality(0.9), tz_offset=tzs)]
+        if p["type"] == "workout":
+            s0, s1 = parse_dt(p["start"]), parse_dt(p["end"])
+            return [CanonicalRecord("workout", "session", s0, s1, (s1 - s0).total_seconds(), src,
+                                    Quality(0.9, method="measured"),
+                                    components={"avg_hr": p["avg_hr"], "sport": p["sport"]}, tz_offset=tzs)]
+        return super().normalize(item, ctx)

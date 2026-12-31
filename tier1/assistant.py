@@ -158,3 +158,43 @@ def answer(db: Database, account_id: str, question: str, llm_url: str | None = N
         return {"answer": text, "source": "local_llm", "facts": f}
     except (httpx.HTTPError, KeyError, ValueError):
         return {"answer": base, "source": "vault", "facts": f, "note": "local model unreachable"}
+
+
+V2_RE = re.compile(r"\b(readiness|ready|load|ratio|acwr|fitness|fatigue|form|training|relationships?|related|"
+                   r"relate|affects?|connected to|correlat\w*|linked|insights?|patterns?)\b")
+
+
+def is_v2_question(question: str) -> bool:
+    return bool(V2_RE.search(question.lower()))
+
+
+def v2_answer(question: str, run: dict | None) -> str | None:
+    """Answer readiness / load / relationship questions from the latest Intelligence v2 run."""
+    q = question.lower()
+    if not run or not is_v2_question(q):
+        return None
+    perf = run.get("performance") or {}
+    parts = []
+    if any(w in q for w in ("readiness", "ready")):
+        rd = perf.get("readiness") or {}
+        if rd.get("score") is None:
+            parts.append("Readiness needs a baseline for HRV, resting heart rate or sleep first.")
+        else:
+            comps = ", ".join(f"{c['label']} {c['z']:+.1f} SD" for c in rd["components"] if c.get("z") is not None)
+            parts.append(f"Readiness is {rd['score']} of 100, {rd['band']} for you ({comps}).")
+    if any(w in q for w in ("load", "ratio", "acwr", "fitness", "fatigue", "form", "training")):
+        if not perf.get("load"):
+            parts.append("There are no workouts with a duration yet, so training load can't be worked out.")
+        else:
+            a = perf["acwr"]
+            ratio = (f"the {run['params']['acute_days']}-day to {run['params']['chronic_days']}-day load ratio is "
+                     f"{a['value']} ({a['state']} for your range {a['band'][0]} to {a['band'][1]})"
+                     if a["value"] is not None else a["note"])
+            parts.append(f"Over the window there were {perf['workouts']} workouts; {ratio}. Fitness "
+                         f"{perf['fitness']['value']}, fatigue {perf['fatigue']['value']}, form {perf['form']['value']}.")
+    if any(w in q for w in ("relationship", "related", "relate", "affect", "connected to", "correlat", "linked", "pattern", "insight")):
+        rel = [i["text"] for i in run.get("insights", []) if i["stage"] == "relationships"][:3]
+        parts.append(" ".join(rel) if rel else "No relationship has passed the checks yet.")
+    if not parts:
+        parts = [i["text"] for i in run.get("insights", [])[:3]]
+    return " ".join(parts) + " " + "This describes your device data only; it is not medical advice, and a correlation is not a cause."

@@ -154,3 +154,19 @@ CREATE TABLE IF NOT EXISTS consent_announcements (
     shared      INTEGER NOT NULL CHECK (shared IN (0,1)),
     PRIMARY KEY (account_id, metric)
 );
+
+-- Intelligence v2: per-account parameters and the last runs (results are derived, never shared).
+CREATE TABLE IF NOT EXISTS intelligence_params (
+    account_id  TEXT PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,
+    params      TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS intelligence_runs (
+    run_id      TEXT PRIMARY KEY,
+    account_id  TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    summary     TEXT NOT NULL,
+    result      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_intel_runs ON intelligence_runs(account_id, created_at);

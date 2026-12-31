@@ -1,5 +1,6 @@
 import { DEMO_ADAPTERS, DEMO_SUBJECT, demo } from "./demo";
-import type { AdapterInfo, ChatReply, Connection, ConsentMatrix, Packet, StatusInfo, Summary, SyncReport } from "./types";
+import type { AdapterInfo, ChatReply, Connection, ConsentMatrix, Packet, PairSession, StatusInfo, Summary, SyncReport, V2HistoryItem, V2Params, V2Run } from "./types";
+import { demoPair, demoV2 } from "./demoV2";
 
 // Tier 1 serves this site itself on 127.0.0.1:8780 (TIER1_PORT); in dev (vite on :5173) the API is called cross-origin.
 const DEFAULT_BASE = location.port === "8780" ? location.origin : "http://127.0.0.1:8780";
@@ -109,6 +110,35 @@ class Client {
     ? Promise.resolve({ note: "Demo mode: nothing is sent anywhere." }) : this.req("/api/outbox/flush", { method: "POST" });
   chat = (question: string): Promise<ChatReply> => this.isDemo
     ? new Promise((res) => setTimeout(() => res(demo.chat(question)), 650)) : this.req("/api/chat", { method: "POST", body: JSON.stringify({ question }) });
+
+  // ---------------------------------------------------------------- pairing
+  pairStart = (adapter_id: string, params: Record<string, unknown> = {}): Promise<PairSession> => this.isDemo
+    ? Promise.resolve(demoPair.start(adapter_id)) : this.req("/api/pair", { method: "POST", body: JSON.stringify({ adapter_id, params }) });
+  pairView = (sid: string): Promise<PairSession> => this.isDemo ? Promise.resolve(demoPair.view(sid)) : this.req(`/api/pair/${sid}`);
+  pairSelect = (sid: string, address: string): Promise<PairSession> => this.isDemo
+    ? Promise.resolve(demoPair.select(sid, address)) : this.req(`/api/pair/${sid}/select`, { method: "POST", body: JSON.stringify({ address }) });
+  pairCheck = (sid: string): Promise<PairSession> => this.isDemo ? Promise.resolve(demoPair.check(sid)) : this.req(`/api/pair/${sid}/check`, { method: "POST" });
+  pairCancel = (sid: string): Promise<PairSession> => this.isDemo ? Promise.resolve(demoPair.cancel(sid)) : this.req(`/api/pair/${sid}/cancel`, { method: "POST" });
+  uploadFile = async (cid: string, file: File): Promise<{ queued: number }> => {
+    if (this.isDemo) { demoPair.upload(cid, await file.text()); return { queued: 1 }; }
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return this.req(`/api/ingest/${cid}/file`, { method: "POST", body: JSON.stringify({ filename: file.name, content_b64: btoa(bin), tz_offset: tzOffset() }) });
+  };
+
+  // ---------------------------------------------------------------- intelligence v2
+  v2Params = (): Promise<V2Params> => this.isDemo ? demoV2.params() : this.req("/api/v2/params");
+  v2SetParams = (params: Record<string, number>, reset = false): Promise<V2Params> => this.isDemo
+    ? demoV2.params() : this.req("/api/v2/params", { method: "PUT", body: JSON.stringify({ params, reset }) });
+  v2Latest = (): Promise<V2Run> => this.isDemo ? demoV2.latest() : this.req("/api/v2/latest");
+  v2Run = (pull: boolean): Promise<V2Run> => this.isDemo ? demoV2.run(pull) : this.req("/api/v2/run", { method: "POST", body: JSON.stringify({ pull }) });
+  v2History = (): Promise<V2HistoryItem[]> => this.isDemo ? demoV2.history() : this.req("/api/v2/history");
+  get demoMode() { return this.isDemo; }
+}
+
+function tzOffset() {
+  const m = -new Date().getTimezoneOffset();
+  return `${m >= 0 ? "+" : "-"}${String(Math.floor(Math.abs(m) / 60)).padStart(2, "0")}:${String(Math.abs(m) % 60).padStart(2, "0")}`;
 }
 
 export const api = new Client();

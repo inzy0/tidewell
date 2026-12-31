@@ -111,10 +111,10 @@ function Pedestal({ radius = 0.95, glow = true }: { radius?: number; glow?: bool
 }
 
 export function Studio({ quality }: { quality: Quality }) {
-  const { shot } = useStage();
+  const { shot, device } = useStage();
   const rough = useMemo(() => floorRoughness(), []);
   const key = useRef<THREE.SpotLight>(null);
-  const feature = SHOTS[shot].device;
+  const feature = shot === "connect" ? device : SHOTS[shot].device;  // Connect shows the kind being paired
   const res = quality === "cinematic" ? 1024 : quality === "balanced" ? 512 : 256;
 
   useEffect(() => { if (key.current) { key.current.target.position.set(0, 0.6, 0); key.current.target.updateMatrixWorld(); } }, []);

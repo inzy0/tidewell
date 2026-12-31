@@ -8,7 +8,7 @@ import { setStage, useStage } from "../../three/store";
 import type { DeviceKind } from "../../three/devices/Devices";
 import PhotoMode from "../PhotoMode";
 
-const KINDS: { kind: DeviceKind; label: string; match: (a: AdapterInfo) => boolean }[] = [
+export const KINDS: { kind: DeviceKind; label: string; match: (a: AdapterInfo) => boolean }[] = [
   { kind: "watch", label: "A watch", match: (a) => /garmin|polar|suunto|coros|apple|health_connect|samsung|fitbit|google/.test(a.provider) },
   { kind: "ring", label: "A ring", match: (a) => /oura|ultrahuman|ring/.test(a.provider) },
   { kind: "strap", label: "A chest or arm strap", match: (a) => /ble_heart_rate|whoop|polar/.test(a.provider) },
