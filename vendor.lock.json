@@ -1,0 +1,29 @@
+{
+  "_note": "Pinned upstream commits. scripts/vendor_sync.py --update moves a pin only after the contract check and the test suite pass on the new commit; otherwise it rolls back.",
+  "repos": {
+    "open-wearables": {
+      "url": "https://github.com/the-momentum/open-wearables.git",
+      "commit": "e61e024b03511ebf95dc6b73d55d4e09dd8146ae",
+      "license": "MIT",
+      "contract": true
+    },
+    "open-wearables-react-native-sdk": {
+      "url": "https://github.com/the-momentum/open-wearables-react-native-sdk.git",
+      "commit": "d28baa2731d15b68b8ba7050b9aa0477f2df3897",
+      "license": "MIT",
+      "contract": false
+    },
+    "open_wearables_android_sdk": {
+      "url": "https://github.com/the-momentum/open_wearables_android_sdk.git",
+      "commit": "cef5256107204bf998f6c32eb5511c0938fd628f",
+      "license": "MIT (stated in README; no LICENSE file in repo)",
+      "contract": false
+    },
+    "open_wearables_ios_sdk": {
+      "url": "https://github.com/the-momentum/open_wearables_ios_sdk.git",
+      "commit": "a68f43b945e59a7aef39efa79bd23c7004ce7d21",
+      "license": "MIT",
+      "contract": false
+    }
+  }
+}

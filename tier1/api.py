@@ -1,0 +1,381 @@
+"""Tier 1 local service: onboarding (login -> consent -> device picker), ingestion, sync, egress.
+
+Run:  python -m tier1            (serves http://127.0.0.1:8780, bound to localhost only)
+"""
+from __future__ import annotations
+
+import base64
+import json
+import threading
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .adapters.base import AdapterError
+from .adapters.open_wearables import verify_svix, webhook_user_id
+from .adapters.os_aggregator import HealthConnectAdapter
+from .adapters.registry import Registry
+from .config import Settings
+from .consent import ConsentStore
+from .crypto import InstallPepper
+from .db import Database
+from .egress import Egress, PIILeakError
+from .sync_engine import SyncEngine
+from .vault import AuthError, Session, Vault
+
+STATIC = Path(__file__).resolve().parent / "static"
+WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+# Only the local dev server may call the API cross-origin; the built site is served same-origin.
+DEV_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"]
+
+
+class Register(BaseModel):
+    login: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=10, max_length=500)
+    display_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+
+
+class Login(BaseModel):
+    login: str
+    password: str
+
+
+class PasskeyAuth(BaseModel):
+    login: str
+    prf_b64: str                       # WebAuthn PRF extension output from the client ceremony
+    display_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+
+
+class NewConnection(BaseModel):
+    adapter_id: str
+    params: dict = {}
+
+
+class Push(BaseModel):
+    stream: str = "inbox"
+    items: list[dict]
+
+
+class FileUpload(BaseModel):
+    filename: str
+    format: str | None = None
+    tz_offset: str | None = None
+    device_label: str | None = None
+    content_b64: str
+
+
+class Chat(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+
+class HCPermissions(BaseModel):
+    granted_permissions: list[str]
+    first_granted_at: str | None = None
+
+
+def create_app(settings: Settings | None = None, ow_transport=None, tier2_transport=None) -> FastAPI:
+    settings = settings or Settings()
+    db = Database(settings.db_path)
+    pepper = InstallPepper(settings.pepper_path)
+    vault = Vault(db, pepper)
+    consent = ConsentStore(db)
+    registry = Registry(settings, ow_transport=ow_transport)
+    engine = SyncEngine(db, vault, consent, registry, backfill_days=settings.backfill_days)
+    egress = Egress(db, vault, consent, settings.tier2_url, settings.tier2_hmac_secret, settings.egress_raw,
+                    transport=tier2_transport)
+
+    app = FastAPI(title="Tier 1 Device Ingestion & Local Vault", version="1.1.0")
+    app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["*"],
+                       allow_headers=["Authorization", "Content-Type"])
+    app.state.db, app.state.vault, app.state.engine, app.state.egress = db, vault, engine, egress
+    app.state.consent, app.state.registry, app.state.settings = consent, registry, settings
+
+    def session(authorization: str | None = Header(None)) -> Session:
+        token = (authorization or "").removeprefix("Bearer ").strip()
+        try:
+            return vault.session(token)
+        except AuthError:
+            raise HTTPException(401, "vault locked: sign in") from None
+
+    def _err(e: Exception, code=400):
+        raise HTTPException(code, str(e)) from e
+
+    # ------------------------------------------------------------------ UI
+    @app.get("/classic", include_in_schema=False)
+    def classic():
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True, "service": "tier1", "version": app.version}
+
+    # ------------------------------------------------------------------ auth
+    @app.post("/api/auth/register")
+    def register(b: Register):
+        try:
+            s = vault.register_password(b.login, b.password, b.model_dump(include={"display_name", "email", "phone"}))
+        except AuthError as e:
+            _err(e, 409)
+        return {"token": s.token, "subject_uid": s.subject_uid}
+
+    @app.post("/api/auth/login")
+    def login(b: Login):
+        try:
+            s = vault.login_password(b.login, b.password)
+        except AuthError as e:
+            _err(e, 401)
+        return {"token": s.token, "subject_uid": s.subject_uid}
+
+    @app.post("/api/auth/passkey/register")
+    def passkey_register(b: PasskeyAuth):
+        try:
+            s = vault.register_passkey(b.login, base64.b64decode(b.prf_b64), b.model_dump(include={"display_name", "email", "phone"}))
+        except (AuthError, ValueError) as e:
+            _err(e, 409)
+        return {"token": s.token, "subject_uid": s.subject_uid}
+
+    @app.post("/api/auth/passkey/login")
+    def passkey_login(b: PasskeyAuth):
+        try:
+            s = vault.login_passkey(b.login, base64.b64decode(b.prf_b64))
+        except (AuthError, ValueError) as e:
+            _err(e, 401)
+        return {"token": s.token, "subject_uid": s.subject_uid}
+
+    @app.post("/api/auth/lock")
+    def lock(s: Session = Depends(session)):
+        vault.lock(s.token)
+        return {"locked": True}
+
+    @app.get("/api/me")
+    def me(s: Session = Depends(session)):
+        pii = vault.read_pii(s)
+        masked = {k: (v[:2] + "***" if v else None) for k, v in pii.items()}
+        return {"subject_uid": s.subject_uid, "consent_state": consent.state(s.account_id), "pii_masked": masked,
+                "note": "PII is shown masked and never leaves this device."}
+
+    # ------------------------------------------------------------------ consent
+    @app.get("/api/consent")
+    def get_consent(s: Session = Depends(session)):
+        return {"state": consent.state(s.account_id), "metrics": consent.matrix(s.account_id)}
+
+    @app.put("/api/consent")
+    def put_consent(values: dict[str, dict], s: Session = Depends(session)):
+        try:
+            consent.set_many(s.account_id, values)
+        except ValueError as e:
+            _err(e)
+        return get_consent(s)
+
+    @app.post("/api/consent/preset/{name}")
+    def preset(name: str, s: Session = Depends(session)):
+        try:
+            consent.preset(s.account_id, name)
+        except ValueError as e:
+            _err(e)
+        return get_consent(s)
+
+    # ------------------------------------------------------------------ device picker
+    @app.get("/api/bridges")
+    def bridges():
+        return registry.catalog()
+
+    @app.get("/api/connections")
+    def connections(s: Session = Depends(session)):
+        rows = db.q("SELECT connection_id, adapter_id, bridge, provider, status, granted_scopes, permission_meta, "
+                    "connected_at, updated_at, last_error FROM device_connections WHERE account_id=? ORDER BY connected_at",
+                    (s.account_id,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["granted_scopes"] = json.loads(d["granted_scopes"])
+            d["permission_meta"] = json.loads(d["permission_meta"])
+            d["streams"] = [dict(c) for c in db.q("SELECT stream, state, health, high_water_utc, backfill_from_utc, "
+                                                  "backfill_done_utc, attempts, next_attempt_at, last_error, "
+                                                  "last_nonempty_at FROM sync_cursors WHERE connection_id=?",
+                                                  (r["connection_id"],))]
+            out.append(d)
+        return out
+
+    @app.post("/api/connections")
+    def connect(b: NewConnection, s: Session = Depends(session)):
+        try:
+            return engine.create_connection(s, b.adapter_id, b.params)
+        except KeyError as e:
+            _err(e, 404)
+        except AdapterError as e:
+            _err(e, 502)
+
+    @app.delete("/api/connections/{cid}")
+    def disconnect(cid: str, purge: bool = False, s: Session = Depends(session)):
+        try:
+            engine.revoke(s, cid, purge_data=purge)
+        except KeyError as e:
+            _err(e, 404)
+        return {"disconnected": cid, "purged": purge}
+
+    @app.post("/api/connections/{cid}/health-connect-permissions")
+    def hc_permissions(cid: str, b: HCPermissions, s: Session = Depends(session)):
+        st = HealthConnectAdapter().update_permissions(b.model_dump(), engine.clock())
+        engine.update_permissions(s, cid, st["granted_scopes"], st["permission_meta"])
+        return st
+
+    # ------------------------------------------------------------------ ingestion
+    @app.post("/api/ingest/{cid}")
+    def ingest(cid: str, b: Push, s: Session = Depends(session)):
+        try:
+            n = engine.push(s, cid, b.stream, b.items)
+        except KeyError as e:
+            _err(e, 404)
+        except AdapterError as e:
+            _err(e, 409)
+        return {"queued": n}
+
+    @app.post("/api/ingest/{cid}/file")
+    def ingest_file(cid: str, b: FileUpload, s: Session = Depends(session)):
+        fmt = (b.format or Path(b.filename).suffix.lstrip(".")).lower()
+        if fmt not in ("csv", "json", "fit", "tcx"):
+            _err(ValueError(f"unsupported format {fmt!r}"))
+        raw = base64.b64decode(b.content_b64)
+        item = {"format": fmt, "filename": b.filename, "tz_offset": b.tz_offset, "device_label": b.device_label}
+        if fmt == "fit":
+            item["content_b64"] = b.content_b64
+        else:
+            item["text"] = raw.decode("utf-8-sig")
+        return ingest(cid, Push(items=[item]), s)
+
+    # ------------------------------------------------------------------ sync + status
+    @app.post("/api/sync")
+    def sync_all(s: Session = Depends(session)):
+        return engine.sync_all(s)
+
+    @app.post("/api/sync/{cid}")
+    def sync_one(cid: str, s: Session = Depends(session)):
+        try:
+            return engine.sync_connection(s, cid).as_dict()
+        except KeyError as e:
+            _err(e, 404)
+
+    @app.get("/api/status")
+    def status(s: Session = Depends(session)):
+        rows = db.q("SELECT metric, status, COUNT(*) AS n FROM biometric_events WHERE account_id=? GROUP BY metric, status",
+                    (s.account_id,))
+        by_metric: dict[str, dict] = {}
+        for r in rows:
+            by_metric.setdefault(r["metric"], {"active": 0, "superseded": 0})[r["status"]] = r["n"]
+        return {"subject_uid": s.subject_uid, "consent_state": consent.state(s.account_id), "events": by_metric,
+                "outbox": egress.queue_status()}
+
+    @app.get("/api/events")
+    def events(metric: str | None = None, limit: int = 50, include_raw: bool = False, s: Session = Depends(session)):
+        sql = "SELECT event_id, status, superseded_by, normalized, raw FROM biometric_events WHERE account_id=?"
+        args: list = [s.account_id]
+        if metric:
+            sql += " AND metric=?"
+            args.append(metric)
+        sql += " ORDER BY start_epoch_ms DESC LIMIT ?"
+        args.append(min(limit, 1000))
+        out = []
+        for r in db.q(sql, args):
+            d = {"event_id": r["event_id"], "status": r["status"], "superseded_by": r["superseded_by"],
+                 "normalized": json.loads(r["normalized"])}
+            if include_raw:
+                d["raw"] = json.loads(r["raw"])
+            out.append(d)
+        return out
+
+    @app.get("/api/summary")
+    def summary(days: int = 30, s: Session = Depends(session)):
+        from .assistant import daily_summary
+        return daily_summary(db, s.account_id, min(max(days, 1), 365))
+
+    @app.post("/api/chat")
+    def chat(b: Chat, s: Session = Depends(session)):
+        import os
+
+        from .assistant import answer
+        return answer(db, s.account_id, b.question, os.getenv("TIER1_LLM_URL"), os.getenv("TIER1_LLM_MODEL"))
+
+    # ------------------------------------------------------------------ egress
+    @app.get("/api/outbox/preview")
+    def outbox_preview(s: Session = Depends(session)):
+        return egress.preview(s)
+
+    @app.post("/api/outbox/package")
+    def outbox_package(s: Session = Depends(session)):
+        try:
+            return {"packets": egress.package(s)}
+        except PIILeakError as e:
+            _err(e, 422)
+
+    @app.post("/api/outbox/flush")
+    def outbox_flush(s: Session = Depends(session)):
+        return egress.flush()
+
+    # ------------------------------------------------------------------ Open Wearables webhook
+    @app.post("/api/webhooks/open-wearables")
+    async def ow_webhook(request: Request):
+        body = await request.body()
+        if not settings.ow_webhook_secret or not verify_svix(settings.ow_webhook_secret, dict(request.headers), body):
+            raise HTTPException(401, "bad signature")
+        uid = webhook_user_id(body)
+        if not uid:
+            return {"ignored": True}
+        n = 0
+        for r in db.q("SELECT connection_id, permission_meta FROM device_connections WHERE adapter_id LIKE 'open_wearables:%'"):
+            meta = json.loads(r["permission_meta"])
+            if meta.get("ow_user_lookup") == pepper.login_hash("ow:" + uid):
+                meta["sync_requested"] = True
+                db.x("UPDATE device_connections SET permission_meta=? WHERE connection_id=?", (json.dumps(meta), r["connection_id"]))
+                n += 1
+        return {"flagged_connections": n}
+
+    # ------------------------------------------------------------------ BLE (needs a Bluetooth adapter)
+    @app.get("/api/ble/scan")
+    async def ble_scan(timeout: float = 6.0):
+        from .adapters.ble_gatt import scan
+        try:
+            return await scan(timeout)
+        except Exception as e:  # no adapter / permission
+            raise HTTPException(503, f"Bluetooth unavailable: {e}") from e
+
+    @app.post("/api/ble/listen/{cid}")
+    def ble_listen(cid: str, seconds: float = 120, s: Session = Depends(session)):
+        import asyncio
+
+        from .adapters.ble_gatt import listen
+        conn = db.one("SELECT * FROM device_connections WHERE connection_id=? AND account_id=?", (cid, s.account_id))
+        if conn is None or not conn["adapter_id"].startswith("ble:"):
+            _err(KeyError("not a BLE connection"), 404)
+        sec = vault.open_secrets(s, cid, conn["secrets_ct"])
+        profile = conn["adapter_id"].split(":", 1)[1]
+
+        def run():
+            stop = asyncio.Event()
+
+            async def main():
+                asyncio.get_running_loop().call_later(seconds, stop.set)
+                await listen(sec["address"], profile, lambda stream, p: engine.push(s, cid, stream, [p]),
+                             hr_window_s=min(60.0, seconds), stop=stop)
+            asyncio.run(main())
+
+        threading.Thread(target=run, daemon=True).start()
+        return {"listening": cid, "seconds": seconds}
+
+    # The cinematic web app (web/dist) when built; otherwise the classic page.
+    if (WEB_DIST / "index.html").exists():
+        app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")
+    else:
+        @app.get("/", include_in_schema=False)
+        def index():
+            return FileResponse(STATIC / "index.html")
+
+    return app

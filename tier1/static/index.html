@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tier 1 · Device vault</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #fff; --ink: #1d2321; --muted: #5d6763; --line: #e2e0d8;
+    --accent: #1f6f5c; --accent-ink: #fff; --warn: #a15c07; --bad: #a3271f; --ok: #1f6f5c;
+    --radius: 10px; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141716; --panel: #1c201f; --ink: #e8ebe9; --muted: #9aa39f; --line: #2e3432;
+            --accent: #5cc2a6; --accent-ink: #0d1f1a; --warn: #e3a34a; --bad: #ef7d74; --ok: #5cc2a6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 28px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .01em; }
+  header .uid { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+  nav { display: flex; gap: 4px; padding: 12px 28px 0; flex-wrap: wrap; }
+  nav button { border: 0; background: none; color: var(--muted); padding: 8px 12px; border-radius: 8px 8px 0 0;
+               font: inherit; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button[aria-current="step"] { color: var(--ink); border-bottom-color: var(--accent); }
+  nav button:disabled { opacity: .4; cursor: default; }
+  main { max-width: 1040px; padding: 20px 28px 60px; }
+  section { display: none; }
+  section.on { display: block; }
+  h2 { font-size: 20px; margin: 8px 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 18px; max-width: 70ch; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  .bridge h3 { margin: 0 0 2px; font-size: 15px; }
+  .bridge .sub { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .dev { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0;
+         border-top: 1px solid var(--line); }
+  .dev small { color: var(--muted); display: block; font-size: 12px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+                  color: var(--ink); font: inherit; }
+  button.btn { border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: 8px 14px;
+               border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  button.ghost { background: transparent; color: var(--accent); }
+  button.btn:disabled { opacity: .5; cursor: progress; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid currentColor; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .mut { color: var(--muted); }
+  pre { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+        padding: 12px; overflow: auto; max-height: 420px; }
+  .msg { margin-top: 12px; font-size: 14px; min-height: 1.5em; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .two { grid-template-columns: 1fr; } main, header, nav { padding-left: 16px; padding-right: 16px; } }
+  .switch { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); margin: 0; font-size: 14px; }
+  .switch input { width: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tier 1 · Device vault</h1>
+  <span class="uid" id="uid">locked</span>
+  <span style="flex:1"></span>
+  <button class="btn ghost" id="lockBtn" hidden>Lock</button>
+</header>
+<nav aria-label="Onboarding">
+  <button data-step="auth" aria-current="step">1 · Sign in</button>
+  <button data-step="consent" disabled>2 · Consent</button>
+  <button data-step="devices" disabled>3 · Devices</button>
+  <button data-step="status" disabled>4 · Sync</button>
+  <button data-step="outbox" disabled>5 · Tier 2 preview</button>
+</nav>
+<main>
+  <section id="auth" class="on">
+    <h2>Sign in to your local vault</h2>
+    <p class="lead">Your name, email and phone are encrypted on this device and never leave it. Research data is labelled
+      only with a random subject key.</p>
+    <div class="two">
+      <form class="card" id="loginForm">
+        <h3 style="margin:0">Existing account</h3>
+        <label for="li">Login</label><input id="li" autocomplete="username" required>
+        <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
+        <div class="row"><button class="btn">Unlock</button></div>
+      </form>
+      <form class="card" id="regForm">
+        <h3 style="margin:0">New account</h3>
+        <label for="rl">Login</label><input id="rl" autocomplete="username" required minlength="3">
+        <label for="rp">Password (10+ characters)</label><input id="rp" type="password" autocomplete="new-password" required minlength="10">
+        <label for="rn">Name (stays here)</label><input id="rn" autocomplete="name">
+        <label for="re">Email (stays here)</label><input id="re" type="email" autocomplete="email">
+        <div class="row"><button class="btn">Create vault</button></div>
+      </form>
+    </div>
+    <div class="msg" id="authMsg" role="status"></div>
+  </section>
+
+  <section id="consent">
+    <h2>Choose what is collected and shared</h2>
+    <p class="lead">Nothing is collected until you switch it on. "Collect" keeps a data type in your vault; "Share" lets it go to
+      the research backend under your subject key. You can change this at any time; the app works with any setting.</p>
+    <div class="row" style="margin:0 0 12px">
+      <button class="btn ghost" data-preset="full">Collect and share all</button>
+      <button class="btn ghost" data-preset="local_only">Collect all, share none</button>
+      <button class="btn ghost" data-preset="zero">Nothing</button>
+      <span class="mut" id="consentState"></span>
+    </div>
+    <div class="card"><table><thead><tr><th>Data type</th><th>Collect</th><th>Share</th></tr></thead><tbody id="consentRows"></tbody></table></div>
+    <div class="row"><button class="btn" id="consentNext">Continue to devices</button></div>
+  </section>
+
+  <section id="devices">
+    <h2>Pair a device</h2>
+    <p class="lead">Pick the route that fits your device. Phone health stores are the easiest; vendor clouds cover most
+      watches and rings; Bluetooth and file import cover devices without an account.</p>
+    <div class="grid" id="bridges"></div>
+    <div class="msg" id="devMsg" role="status"></div>
+    <h3 style="margin-top:26px">Connected</h3>
+    <div class="card"><table><thead><tr><th>Device</th><th>Route</th><th>Status</th><th></th></tr></thead><tbody id="connRows"></tbody></table></div>
+  </section>
+
+  <section id="status">
+    <h2>Sync</h2>
+    <p class="lead">Each run pulls new data, walks one step further back in history, and checks whether access was removed.</p>
+    <div class="row" style="margin-top:0"><button class="btn" id="syncBtn">Sync now</button><span class="mut" id="syncMsg"></span></div>
+    <div class="card" style="margin-top:14px"><table><thead><tr><th>Device</th><th>Stream</th><th>Health</th><th>History reached</th><th>Note</th></tr></thead><tbody id="streamRows"></tbody></table></div>
+    <h3 style="margin-top:22px">In the vault</h3>
+    <div class="card"><table><thead><tr><th>Data type</th><th class="num">Kept</th><th class="num">Duplicates set aside</th></tr></thead><tbody id="eventRows"></tbody></table></div>
+  </section>
+
+  <section id="outbox">
+    <h2>What would leave this device</h2>
+    <p class="lead">This is the exact packet shape sent to the research backend: the subject key and normalized values, no
+      account details, tokens or raw provider payloads. Packets wait here while offline.</p>
+    <div class="row" style="margin-top:0">
+      <button class="btn ghost" id="prevBtn">Refresh preview</button>
+      <button class="btn" id="pkgBtn">Queue packets</button>
+      <button class="btn ghost" id="flushBtn">Send queued</button>
+      <span class="mut" id="outMsg"></span>
+    </div>
+    <pre id="preview" aria-label="Packet preview"></pre>
+  </section>
+</main>
+<template id="fileTpl"><input type="file" accept=".csv,.json,.fit,.tcx"></template>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+let token = sessionStorage.getItem("t1token");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LABELS = {heart_rate:"Heart rate", resting_hr:"Resting heart rate", hrv_rmssd:"HRV (RMSSD)", hrv_sdnn:"HRV (SDNN)",
+  spo2:"Blood oxygen", glucose:"Glucose", bp_systolic:"Blood pressure, systolic", bp_diastolic:"Blood pressure, diastolic",
+  respiratory_rate:"Breathing rate", body_temperature:"Body temperature", body_mass:"Weight", steps:"Steps",
+  active_energy:"Active energy", distance:"Distance", sleep:"Sleep", workout:"Workouts"};
+const BRIDGE = {os_aggregator:["Phone health store","Apple Health or Health Connect, read on your phone"],
+  cloud_oauth:["Vendor account","Sign in to Garmin, Oura, WHOOP, Polar and others"],
+  direct_device:["Direct device","Bluetooth sensors and file import"]};
+const HEALTH = {ok:["ok","receiving"], no_activity:["mut","no new data"], suspected_revoked:["warn","access may be removed"],
+  revoked:["bad","access removed"], unknown:["mut","not checked yet"]};
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {...opts, headers: {"Content-Type": "application/json",
+    ...(token ? {Authorization: "Bearer " + token} : {}), ...(opts.headers || {})}});
+  const body = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
+  if (r.status === 401 && token) { lockUI(); }
+  if (!r.ok) throw new Error(body?.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : r.statusText);
+  return body;
+}
+function say(el, text, cls = "") { el.className = "msg " + cls; el.textContent = text; }
+async function busy(btn, fn) { btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; } }
+
+function go(step) {
+  $$("nav button").forEach(b => b.setAttribute("aria-current", b.dataset.step === step ? "step" : "false"));
+  $$("main section").forEach(s => s.classList.toggle("on", s.id === step));
+  ({consent: loadConsent, devices: loadDevices, status: loadStatus, outbox: loadPreview}[step] || (() => {}))();
+}
+$$("nav button").forEach(b => b.onclick = () => go(b.dataset.step));
+
+function unlockUI(uid) {
+  $("#uid").textContent = "subject " + uid;
+  $("#lockBtn").hidden = false;
+  $$("nav button").forEach(b => b.disabled = false);
+}
+function lockUI() {
+  token = null; sessionStorage.removeItem("t1token");
+  $("#uid").textContent = "locked"; $("#lockBtn").hidden = true;
+  $$("nav button").forEach((b, i) => b.disabled = i > 0); go("auth");
+}
+async function signedIn(res) { token = res.token; sessionStorage.setItem("t1token", token); unlockUI(res.subject_uid); go("consent"); }
+
+$("#loginForm").onsubmit = e => { e.preventDefault(); busy(e.submitter, async () => {
+  try { await signedIn(await api("/api/auth/login", {method: "POST", body: JSON.stringify({login: $("#li").value, password: $("#lp").value})})); }
+  catch (err) { say($("#authMsg"), "Could not unlock: " + err.message, "bad"); } }); };
+$("#regForm").onsubmit = e => { e.preventDefault(); busy(e.submitter, async () => {
+  try { await signedIn(await api("/api/auth/register", {method: "POST", body: JSON.stringify({login: $("#rl").value,
+        password: $("#rp").value, display_name: $("#rn").value || null, email: $("#re").value || null})})); }
+  catch (err) { say($("#authMsg"), "Could not create the vault: " + err.message, "bad"); } }); };
+$("#lockBtn").onclick = async () => { try { await api("/api/auth/lock", {method: "POST"}); } catch {} lockUI(); };
+
+// ---------------- consent
+async function loadConsent() {
+  const c = await api("/api/consent");
+  $("#consentState").textContent = "Current: " + c.state + " consent";
+  $("#consentRows").innerHTML = Object.entries(c.metrics).map(([m, v]) => `<tr><td>${esc(LABELS[m] || m)}</td>
+    <td><label class="switch"><input type="checkbox" data-m="${m}" data-k="collect" ${v.collect ? "checked" : ""}> collect</label></td>
+    <td><label class="switch"><input type="checkbox" data-m="${m}" data-k="share" ${v.share ? "checked" : ""} ${v.collect ? "" : "disabled"}> share</label></td></tr>`).join("");
+  $$("#consentRows input").forEach(i => i.onchange = async () => {
+    const m = i.dataset.m, row = i.closest("tr");
+    const collect = $('[data-k="collect"]', row).checked, share = collect && $('[data-k="share"]', row).checked;
+    await api("/api/consent", {method: "PUT", body: JSON.stringify({[m]: {collect, share}})}); loadConsent(); });
+}
+$$("[data-preset]").forEach(b => b.onclick = async () => { await api("/api/consent/preset/" + b.dataset.preset, {method: "POST"}); loadConsent(); });
+$("#consentNext").onclick = () => go("devices");
+
+// ---------------- devices
+async function loadDevices() {
+  const cat = await api("/api/bridges");
+  $("#bridges").innerHTML = Object.entries(cat).map(([bridge, list]) => `<div class="card bridge">
+    <h3>${BRIDGE[bridge][0]}</h3><div class="sub">${BRIDGE[bridge][1]}</div>
+    ${list.map(d => `<div class="dev"><div>${esc(d.display_name)}${d.demo ? ' <span class="pill mut">demo</span>' : ""}
+      <small>${d.available ? esc(d.metrics.map(m => LABELS[m] || m).slice(0, 4).join(", ")) + (d.metrics.length > 4 ? "…" : "")
+        : "needs a self-hosted Open Wearables server"}</small></div>
+      <button class="btn ghost" data-add="${esc(d.adapter_id)}" ${d.available ? "" : "disabled"}>Connect</button></div>`).join("")}
+  </div>`).join("");
+  $$("[data-add]").forEach(b => b.onclick = () => busy(b, () => addDevice(b.dataset.add)));
+  loadConnections();
+}
+async function addDevice(id) {
+  let params = {};
+  if (id.startsWith("ble:")) {
+    say($("#devMsg"), "Scanning for Bluetooth devices…");
+    try {
+      const found = (await api("/api/ble/scan")).filter(d => d.profiles.includes(id.slice(4)));
+      if (!found.length) return say($("#devMsg"), "No matching Bluetooth device found nearby. Wake the device and try again.", "warn");
+      params = {address: found[0].address, name: found[0].name};
+    } catch (e) { return say($("#devMsg"), e.message, "bad"); }
+  }
+  try {
+    const r = await api("/api/connections", {method: "POST", body: JSON.stringify({adapter_id: id, params})});
+    if (r.authorization_url) { window.open(r.authorization_url, "_blank", "noopener"); say($("#devMsg"), "Finish signing in in the new tab, then press Sync."); }
+    else say($("#devMsg"), r.message || "Connected.", "ok");
+    if (id === "file:import") pickFile(r.connection_id);
+  } catch (e) { say($("#devMsg"), "Could not connect: " + e.message, "bad"); }
+  loadConnections();
+}
+function pickFile(cid) {
+  const input = $("#fileTpl").content.firstElementChild.cloneNode();
+  input.onchange = async () => {
+    const f = input.files[0]; if (!f) return;
+    const bytes = new Uint8Array(await f.arrayBuffer()); let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const b64 = btoa(bin);
+    const tz = -new Date().getTimezoneOffset(), sign = tz >= 0 ? "+" : "-", a = Math.abs(tz);
+    const tz_offset = `${sign}${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}`;
+    try { await api(`/api/ingest/${cid}/file`, {method: "POST", body: JSON.stringify({filename: f.name, content_b64: b64, tz_offset})});
+      say($("#devMsg"), `${f.name} queued. Times without a zone are read as ${tz_offset}. Press Sync to import.`, "ok"); }
+    catch (e) { say($("#devMsg"), e.message, "bad"); }
+  };
+  input.click();
+}
+async function loadConnections() {
+  const conns = await api("/api/connections");
+  const st = s => ({active: "ok", pending: "mut", partial: "warn", suspected_revoked: "warn", revoked: "bad", error: "bad", disconnected: "mut"}[s] || "mut");
+  $("#connRows").innerHTML = conns.map(c => `<tr><td>${esc(c.adapter_id)}</td><td>${esc(BRIDGE[c.bridge][0])}</td>
+    <td><span class="pill ${st(c.status)}">${esc(c.status.replace("_", " "))}</span>${c.last_error ? `<br><small class="mut">${esc(c.last_error)}</small>` : ""}</td>
+    <td>${c.status !== "disconnected" ? `<button class="btn ghost" data-del="${c.connection_id}">Disconnect</button>` : ""}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="mut">Nothing connected yet.</td></tr>`;
+  $$("[data-del]").forEach(b => b.onclick = async () => {
+    const purge = confirm("Also delete this device's data from the vault? Cancel keeps the data.");
+    await api(`/api/connections/${b.dataset.del}?purge=${purge}`, {method: "DELETE"}); loadConnections(); });
+}
+
+// ---------------- sync
+async function loadStatus() {
+  const [conns, st] = await Promise.all([api("/api/connections"), api("/api/status")]);
+  $("#streamRows").innerHTML = conns.flatMap(c => c.streams.map(s => {
+    const [cls, text] = HEALTH[s.health] || HEALTH.unknown;
+    return `<tr><td>${esc(c.adapter_id)}</td><td>${esc(s.stream)}</td><td><span class="pill ${cls}">${text}</span></td>
+      <td>${s.backfill_done_utc ? esc(s.backfill_done_utc.slice(0, 10)) : "<span class='mut'>n/a</span>"}</td>
+      <td class="mut">${esc(s.state === "backoff" ? "retrying after " + (s.next_attempt_at || "").slice(11, 16) + " UTC" : s.last_error || "")}</td></tr>`;
+  })).join("") || `<tr><td colspan="5" class="mut">Connect a device, then sync.</td></tr>`;
+  $("#eventRows").innerHTML = Object.entries(st.events).map(([m, v]) => `<tr><td>${esc(LABELS[m] || m)}</td>
+    <td class="num">${v.active.toLocaleString()}</td><td class="num">${v.superseded.toLocaleString()}</td></tr>`).join("")
+    || `<tr><td colspan="3" class="mut">No data yet.</td></tr>`;
+}
+$("#syncBtn").onclick = e => busy(e.target, async () => {
+  try { const r = await api("/api/sync", {method: "POST"}); $("#syncMsg").textContent = `Synced ${r.length} connection(s).`; }
+  catch (err) { $("#syncMsg").textContent = err.message; }
+  loadStatus();
+});
+
+// ---------------- outbox
+async function loadPreview() {
+  const p = await api("/api/outbox/preview");
+  $("#preview").textContent = JSON.stringify({...p, events: p.events.slice(0, 5), note: `${p.events.length} event(s) ready, first 5 shown`}, null, 2);
+}
+$("#prevBtn").onclick = loadPreview;
+$("#pkgBtn").onclick = e => busy(e.target, async () => {
+  try { const r = await api("/api/outbox/package", {method: "POST"}); $("#outMsg").textContent = `${r.packets.length} packet(s) queued.`; }
+  catch (err) { $("#outMsg").textContent = "Blocked: " + err.message; }
+  loadPreview();
+});
+$("#flushBtn").onclick = e => busy(e.target, async () => {
+  const r = await api("/api/outbox/flush", {method: "POST"});
+  $("#outMsg").textContent = r.note || `Sent ${r.sent}, retry later ${r.retry_later}, failed ${r.dead}.`;
+});
+
+if (token) api("/api/me").then(m => { unlockUI(m.subject_uid); go("devices"); }).catch(lockUI);
+</script>
+</body>
+</html>

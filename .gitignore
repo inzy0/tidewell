@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+out/
+vendor/
+mobile/node_modules/
+*.sqlite3*
+*.pepper
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+.env
+.env.*

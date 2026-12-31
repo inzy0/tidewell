@@ -1,0 +1,8 @@
+# all permissive licences: MIT / BSD / Apache-2.0
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27
+cryptography>=43
+fitdecode>=0.10      # FIT file import (MIT)
+bleak>=0.22          # BLE GATT listener (MIT); optional, only needed with real Bluetooth devices
+pytest>=8
