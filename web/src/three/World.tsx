@@ -6,7 +6,7 @@ import { Environment, Float, Sparkles } from "@react-three/drei";
 import * as THREE from "three";
 import { Water } from "three/examples/jsm/objects/Water.js";
 import { waterNormals } from "./textures";
-import { Oximeter, Patch, Phone, Ring, Strap, Watch } from "./devices/Devices";
+import { Phone, Ring, Strap, Watch } from "./devices/Devices";
 import { smooth } from "./sketch";
 import { stage, type Quality } from "./store";
 
@@ -18,15 +18,12 @@ const SUN_TEX = new THREE.Vector3(0.805, 0.106, 0.584).normalize();
 export const SKY_ROT_Y = -2.195;
 export const SUN_DIR = SUN_TEX.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -SKY_ROT_Y).normalize();
 
-// Camera keys, one per landing section. pos / look target.
+// Camera keys. The landing maps scroll onto them through anchors (see Landing), so the camera
+// travels while an opaque section covers the canvas and holds still while the sea is showing.
 export const WORLD_KEYS: { pos: [number, number, number]; look: [number, number, number] }[] = [
-  { pos: [0, 0.45, 4.6], look: [-1.0, 0.3, 0] },       // hero: the watch, right of the title
-  { pos: [-1.7, 0.8, -1.3], look: [0.9, 0.25, -5.6] },   // three ways in: ring + strap, right of the copy
-  { pos: [-0.4, 0.55, -6.2], look: [-2.1, 0.35, -9.5] }, // one record shape: phone
-  { pos: [0.9, 0.35, -8.9], look: [2.3, -0.1, -12] },    // duplicates: patch
-  { pos: [-0.5, 0.4, -12.2], look: [-1.8, 0.05, -15] },  // ask: oximeter + phone glow
-  { pos: [0, 0.35, -13.5], look: [0, 1.2, -40] },        // the boundary: horizon
-  { pos: [0, 1.4, -14.5], look: [0, 0.9, -32] },         // open your vault
+  { pos: [0, 0.7, 8.6], look: [0.05, -0.62, 0] },     // hero: the watch, centred above the wordmark
+  { pos: [0.3, 0.9, -3.3], look: [0, 0.15, -8] },       // x-ray: the chest strap, centred between the callouts
+  { pos: [0, 0.35, -11], look: [0, 1.1, -40] },        // talk: the horizon behind the panel
 ];
 export const keyT = (i: number) => i / (WORLD_KEYS.length - 1);
 
@@ -37,8 +34,8 @@ function useWater(quality: Quality) {
       textureWidth: res, textureHeight: res,
       waterNormals: waterNormals(),
       sunDirection: SUN_DIR.clone(),
-      sunColor: 0xffbf80,
-      waterColor: 0x04141b,
+      sunColor: 0xf4f1ea,
+      waterColor: 0x0b0c0d,
       distortionScale: 2.6,
       alpha: 1,
       fog: false,
@@ -73,7 +70,7 @@ function WorldCamera() {
     pos.set(...a.pos).lerp(new THREE.Vector3(...b.pos), e);
     look.set(...a.look).lerp(new THREE.Vector3(...b.look), e);
     // portrait screens: centre each subject and pull back, so the device sits above the copy
-    if ((camera as THREE.PerspectiveCamera).aspect < 0.9) { look.x *= 0.15; look.y -= 1.0 + (keyT(1) > t.current ? 0.3 : 0); pos.z += 6.5; pos.y += 0.5; pos.x *= 0.4; }
+    if ((camera as THREE.PerspectiveCamera).aspect < 0.9) { look.x *= 0.15; look.y -= 0.6 * (1 - Math.min(1, t.current * 2)); pos.z += THREE.MathUtils.lerp(5.5, 2.6, Math.min(1, t.current * 2)); pos.y += 0.4; pos.x *= 0.4; }
     // a slow handheld drift plus a little pointer parallax
     const tt = performance.now() / 1000;
     const drift = stage.reducedMotion ? 0 : 1;
@@ -89,8 +86,7 @@ function WorldCamera() {
 
 export function World({ quality, onSun }: { quality: Quality; onSun: (m: THREE.Mesh | null) => void }) {
   const water = useWater(quality);
-  const r1 = useSectionReveal(keyT(1)), r2 = useSectionReveal(keyT(1) + 0.03);
-  const r3 = useSectionReveal(keyT(2)), r4 = useSectionReveal(keyT(3)), r5 = useSectionReveal(keyT(4));
+  const r3 = useSectionReveal(0.96), r4 = useSectionReveal(0.98);
   const sunPos = useMemo(() => SUN_DIR.clone().multiplyScalar(900), []);
   const light = useRef<THREE.DirectionalLight>(null);
   useEffect(() => { if (light.current) { light.current.target.position.set(0, 0, -6); light.current.target.updateMatrixWorld(); } }, []);
@@ -106,34 +102,28 @@ export function World({ quality, onSun }: { quality: Quality; onSun: (m: THREE.M
         <sphereGeometry args={[11, 24, 12]} />
         <meshBasicMaterial color={[5, 3.6, 2.2]} toneMapped={false} />
       </mesh>
-      <directionalLight ref={light} position={SUN_DIR.clone().multiplyScalar(30).toArray()} intensity={2.6} color="#FFD9A8"
+      <directionalLight ref={light} position={SUN_DIR.clone().multiplyScalar(30).toArray()} intensity={2.6} color="#F6F3EC"
         castShadow={quality !== "light"} shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.02}
         shadow-camera-left={-12} shadow-camera-right={12} shadow-camera-top={12} shadow-camera-bottom={-12} shadow-camera-far={80} />
-      <hemisphereLight args={["#bfd8e6", "#0a2731", 0.35]} />
+      <hemisphereLight args={["#d8dadc", "#0b0c0d", 0.35]} />
 
       <Float enabled={floatOn} speed={1.2} rotationIntensity={0.35} floatIntensity={0.5}>
         <Watch reveal={stage.heroReveal} position={[0, 0.25, 0]} rotation={[0.08, -0.5, 0.02]} scale={0.95} hoverable />
       </Float>
-      <Float enabled={floatOn} speed={1.5} rotationIntensity={0.6} floatIntensity={0.6}>
-        <Ring reveal={r1} position={[0.75, 0.55, -4.9]} rotation={[1.1, 0.3, 0.4]} scale={0.8} hoverable spin={0.25} />
+      <Float enabled={floatOn} speed={0.8} rotationIntensity={0.15} floatIntensity={0.3}>
+        <Strap reveal={stage.featureReveal} position={[0, 0.3, -8]} rotation={[0.32, 0.42, 0]} scale={1.05} hoverable />
       </Float>
-      <Float enabled={floatOn} speed={1.1} rotationIntensity={0.3} floatIntensity={0.4}>
-        <Strap reveal={r2} position={[2.2, -0.15, -6.6]} rotation={[0.15, -0.6, 0]} scale={0.75} hoverable />
+      <Float enabled={floatOn} speed={1.5} rotationIntensity={0.6} floatIntensity={0.6}>
+        <Ring reveal={r3} position={[3.3, 1.7, -27]} rotation={[1.1, 0.3, 0.4]} scale={0.8} hoverable spin={0.25} />
       </Float>
       <Float enabled={floatOn} speed={1.0} rotationIntensity={0.35} floatIntensity={0.5}>
-        <Phone reveal={r3} position={[-2.1, 0.35, -9.6]} rotation={[0.05, 0.55, -0.06]} scale={0.62} hoverable />
-      </Float>
-      <Float enabled={floatOn} speed={1.6} rotationIntensity={0.5} floatIntensity={0.6}>
-        <Patch reveal={r4} position={[2.3, -0.1, -12]} rotation={[0.9, -0.2, 0.1]} scale={0.9} hoverable spin={0.2} />
-      </Float>
-      <Float enabled={floatOn} speed={1.3} rotationIntensity={0.4} floatIntensity={0.5}>
-        <Oximeter reveal={r5} position={[-1.8, 0.05, -15]} rotation={[0.25, 0.7, 0]} scale={0.7} hoverable />
+        <Phone reveal={r4} position={[-3.4, 1.6, -29]} rotation={[0.05, 0.55, -0.06]} scale={0.62} hoverable />
       </Float>
 
       {quality !== "light" && (
         <>
-          <Sparkles count={quality === "cinematic" ? 260 : 120} scale={[16, 3.2, 26]} position={[0, 0.6, -8]} size={2.6} speed={0.22} opacity={0.75} color="#F6D7A7" noise={0.6} />
-          <Sparkles count={90} scale={[10, 2, 20]} position={[0, 0.2, -7]} size={1.6} speed={0.35} opacity={0.6} color="#7FD1C7" noise={1} />
+          <Sparkles count={quality === "cinematic" ? 260 : 120} scale={[16, 3.2, 26]} position={[0, 0.6, -8]} size={2.6} speed={0.22} opacity={0.75} color="#F1F1F1" noise={0.6} />
+          <Sparkles count={90} scale={[10, 2, 20]} position={[0, 0.2, -7]} size={1.6} speed={0.35} opacity={0.6} color="#C9F065" noise={1} />
         </>
       )}
     </>

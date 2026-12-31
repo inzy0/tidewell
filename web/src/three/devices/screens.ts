@@ -2,7 +2,7 @@
 // and the phone's numbers move without any React re-render.
 import * as THREE from "three";
 
-const AMBER = "#E9A23B", FOAM = "#EAF2EF", TEAL = "#7FD1C7";
+const AMBER = "#C9F065", FOAM = "#F1F1F1", TEAL = "#FFFFFF"; // lime accent, seashell text
 
 // A synthetic, clearly decorative PQRST shape (not anyone's real ECG).
 function ecg(phase: number) {
@@ -30,19 +30,19 @@ export function watchScreen(bpm = () => 62): LiveScreen {
       const hr = bpm();
       const beat = t * (hr / 60);
       trace.shift(); trace.push(ecg(beat));
-      g.fillStyle = "#03080B"; g.fillRect(0, 0, W, H);
+      g.fillStyle = "#0B0C0D"; g.fillRect(0, 0, W, H);
       const time = new Date();
       g.fillStyle = FOAM;
-      g.font = "600 34px 'Bricolage Grotesque Variable', sans-serif";
+      g.font = "600 34px 'Inter Tight Variable', sans-serif";
       g.fillText(`${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`, 34, 70);
-      g.font = "500 22px 'Atkinson Hyperlegible Next Variable', sans-serif";
-      g.fillStyle = "rgba(234,242,239,0.55)";
+      g.font = "500 22px 'Inter Tight Variable', sans-serif";
+      g.fillStyle = "rgba(241,241,241,0.55)";
       g.fillText("Heart rate", 34, 158);
       g.fillStyle = AMBER;
-      g.font = "700 108px 'Bricolage Grotesque Variable', sans-serif";
+      g.font = "700 108px 'Inter Tight Variable', sans-serif";
       g.fillText(String(Math.round(hr)), 30, 260);
       const numW = g.measureText(String(Math.round(hr))).width;
-      g.font = "500 24px 'Atkinson Hyperlegible Next Variable', sans-serif";
+      g.font = "500 24px 'Inter Tight Variable', sans-serif";
       g.fillText("bpm", 30 + numW + 12, 258);
       // ECG trace
       g.strokeStyle = AMBER; g.lineWidth = 4; g.lineJoin = "round"; g.shadowColor = AMBER; g.shadowBlur = 14;
@@ -51,7 +51,7 @@ export function watchScreen(bpm = () => 62): LiveScreen {
       g.stroke(); g.shadowBlur = 0;
       // pulse dot
       const pulse = Math.max(0, 1 - ((beat % 1) / 0.25));
-      g.fillStyle = `rgba(233,162,59,${0.35 + pulse * 0.65})`;
+      g.fillStyle = `rgba(201,240,101,${0.35 + pulse * 0.65})`;
       g.beginPath(); g.arc(W - 46, 60, 9 + pulse * 5, 0, Math.PI * 2); g.fill();
       tex.needsUpdate = true;
     },
@@ -71,21 +71,21 @@ export function phoneScreen(): LiveScreen {
       if (t - last < 1 / 12) return;
       last = t;
       const grd = g.createLinearGradient(0, 0, 0, H);
-      grd.addColorStop(0, "#0E1A22"); grd.addColorStop(1, "#16303A");
+      grd.addColorStop(0, "#121314"); grd.addColorStop(1, "#1E1E1E");
       g.fillStyle = grd; g.fillRect(0, 0, W, H);
-      g.fillStyle = FOAM; g.font = "650 40px 'Bricolage Grotesque Variable', sans-serif";
+      g.fillStyle = FOAM; g.font = "650 40px 'Inter Tight Variable', sans-serif";
       g.fillText("Today", 34, 120);
-      g.font = "500 22px 'Atkinson Hyperlegible Next Variable', sans-serif";
-      g.fillStyle = "rgba(234,242,239,0.6)";
+      g.font = "500 22px 'Inter Tight Variable', sans-serif";
+      g.fillStyle = "rgba(241,241,241,0.6)";
       g.fillText("Kept in your vault", 34, 156);
       const rows: [string, string, string][] = [["Sleep", "7h 18m", TEAL], ["Resting heart rate", "54", AMBER], ["Steps", "8,412", FOAM]];
       rows.forEach(([k, v, col], i) => {
         const y = 230 + i * 150;
-        g.fillStyle = "rgba(234,242,239,0.06)";
+        g.fillStyle = "rgba(241,241,241,0.06)";
         g.beginPath(); g.roundRect(24, y - 40, W - 48, 124, 22); g.fill();
-        g.fillStyle = "rgba(234,242,239,0.6)"; g.font = "500 22px 'Atkinson Hyperlegible Next Variable', sans-serif";
+        g.fillStyle = "rgba(241,241,241,0.6)"; g.font = "500 22px 'Inter Tight Variable', sans-serif";
         g.fillText(k, 48, y);
-        g.fillStyle = col; g.font = "700 48px 'Bricolage Grotesque Variable', sans-serif";
+        g.fillStyle = col; g.font = "700 48px 'Inter Tight Variable', sans-serif";
         g.fillText(v, 48, y + 58);
         // tiny bars
         for (let b = 0; b < 7; b++) {
@@ -97,7 +97,7 @@ export function phoneScreen(): LiveScreen {
       });
       g.fillStyle = TEAL; g.globalAlpha = 0.9;
       g.beginPath(); g.roundRect(24, H - 130, W - 48, 76, 38); g.fill(); g.globalAlpha = 1;
-      g.fillStyle = "#0E1A22"; g.font = "650 26px 'Atkinson Hyperlegible Next Variable', sans-serif";
+      g.fillStyle = "#121314"; g.font = "650 26px 'Inter Tight Variable', sans-serif";
       g.fillText("Ask your data", 124, H - 82);
       tex.needsUpdate = true;
     },
@@ -117,10 +117,10 @@ export function oxiScreen(): LiveScreen {
       if (t - last < 1 / 12) return;
       last = t;
       g.fillStyle = "#02060A"; g.fillRect(0, 0, W, H);
-      g.fillStyle = TEAL; g.font = "700 64px 'Bricolage Grotesque Variable', sans-serif";
+      g.fillStyle = TEAL; g.font = "700 64px 'Inter Tight Variable', sans-serif";
       g.fillText("98", 18, 82);
-      g.font = "500 20px 'Atkinson Hyperlegible Next Variable', sans-serif"; g.fillText("%", 96, 80);
-      g.fillStyle = AMBER; g.font = "700 40px 'Bricolage Grotesque Variable', sans-serif";
+      g.font = "500 20px 'Inter Tight Variable', sans-serif"; g.fillText("%", 96, 80);
+      g.fillStyle = AMBER; g.font = "700 40px 'Inter Tight Variable', sans-serif";
       g.fillText(String(60 + Math.round(Math.sin(t * 0.3) * 2)), 150, 78);
       const p = (t * 1.05) % 1;
       g.fillStyle = AMBER;

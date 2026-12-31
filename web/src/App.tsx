@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useProgress } from "@react-three/drei";
 import Stage from "./three/Stage";
 import { getStage, setStage, useStage, type Quality, type ShotName, SHOTS } from "./three/store";
 import { api } from "./api/client";
@@ -13,6 +14,7 @@ import Consent from "./pages/app/Consent";
 import Sync from "./pages/app/Sync";
 import Outbox from "./pages/app/Outbox";
 import Assistant from "./pages/app/Assistant";
+import RenderShot from "./three/RenderShot";
 
 export function useApi() {
   return useSyncExternalStore((f) => api.onChange(f), () => `${api.mode}|${api.token}|${api.subject}`);
@@ -51,19 +53,26 @@ function useDirector() {
 function TopBar() {
   const { quality } = useStage();
   const { pathname } = useLocation();
+  const [solid, setSolid] = useState(false);
   useApi();
   const inApp = pathname.startsWith("/app");
+  useEffect(() => {
+    const f = () => setSolid(scrollY > innerHeight * 0.6);
+    f(); addEventListener("scroll", f, { passive: true });
+    return () => removeEventListener("scroll", f);
+  }, [pathname]);
+  const jump = (id: string) => (e: React.MouseEvent) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }); };
   return (
-    <header className="topbar">
+    <header className={`topbar ${solid || inApp ? "solid" : ""}`}>
       <Link to="/" className="brand" aria-label="Tidewell home"><Icon.mark />Tidewell</Link>
-      {!inApp && (
+      {!inApp && pathname === "/" && (
         <nav aria-label="Site">
-          <a href="#/" onClick={(e) => { e.preventDefault(); document.getElementById("ways")?.scrollIntoView({ behavior: "smooth" }); }}>How it works</a>
-          <a href="#/" onClick={(e) => { e.preventDefault(); document.getElementById("boundary")?.scrollIntoView({ behavior: "smooth" }); }}>Privacy</a>
-          <Link to={api.signedIn ? "/app" : "/signin"}>{api.signedIn ? "Open your vault" : "Sign in"}</Link>
+          <a href="#/" onClick={jump("intro")}>How it works</a>
+          <a href="#/" onClick={jump("xray")}>Devices</a>
+          <a href="#/" onClick={jump("talk")}>Ask</a>
         </nav>
       )}
-      <label className="quality" style={inApp ? { marginLeft: "auto" } : undefined}>
+      <label className="quality" style={inApp || pathname !== "/" ? { marginLeft: "auto" } : undefined}>
         <span>Rendering</span>
         <select value={quality} onChange={(e) => setStage({ quality: e.target.value as Quality })} aria-label="Rendering quality">
           <option value="cinematic">Cinematic</option>
@@ -71,7 +80,34 @@ function TopBar() {
           <option value="light">Light</option>
         </select>
       </label>
+      {!inApp && pathname !== "/signin" && <Link className="btn small" to={api.signedIn ? "/app" : "/signin"}>{api.signedIn ? "Open your vault" : "Sign in"}</Link>}
     </header>
+  );
+}
+
+/** Counts up with what the loaders report, and never goes backwards. */
+function Loader({ ready }: { ready: boolean }) {
+  const { progress } = useProgress();
+  const [shown, setShown] = useState(0);
+  const target = ready ? 100 : Math.min(99, progress);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      setShown((v) => { const n = v + Math.max(0.4, (target - v) * 0.08); return n >= target ? target : n; });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+  const done = ready && shown >= 100;
+  return (
+    <div className={`loader ${done ? "gone" : ""}`} role="status" aria-live="polite">
+      <span className="tag tl">Tidewell</span><span className="tag tr">Loading the sky</span>
+      <span className="pct">{Math.floor(shown)}%</span>
+      <span className="tag bl">Your data stays on this computer</span><span className="tag br">Open source</span>
+      <span className="node" style={{ left: "33.333%", top: "50%" }} /><span className="node" style={{ left: "66.666%", top: "25%" }} />
+      <span className="node" style={{ left: "16.666%", top: "75%" }} /><span className="node" style={{ left: "83.333%", top: "75%" }} />
+    </div>
   );
 }
 
@@ -81,6 +117,12 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith("/render/")) return <Routes><Route path="/render/:kind" element={<RenderShot />} /></Routes>;
+  return <Site />;
+}
+
+function Site() {
   const { ready, scene, shot } = useStage();
   const { cut } = useDirector();
   useEffect(() => { api.probe(); }, []);
@@ -91,10 +133,8 @@ export default function App() {
       <Stage />
       <div className={`veil ${veil}`} />
       <div className={`letterbox ${cut ? "cut" : scene === "studio" ? "wide" : ""}`} />
-      <div className={`curtain ${ready ? "gone" : ""}`} role="status" aria-live="polite">
-        <svg viewBox="0 0 92 40" aria-hidden="true"><path d="M2 22h22l6-14 10 26 8-18 6 6h36" /></svg>
-        <span className="sr-only">Loading the scene</span>
-      </div>
+      <Loader ready={ready} />
+      {scene === "world" && <div className="gridlines" aria-hidden="true" />}
       <TopBar />
       <main>
         <Routes>

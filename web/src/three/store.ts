@@ -34,6 +34,7 @@ export const stage = {
   scroll: 0,                 // landing page progress 0..1
   pointer: { x: 0, y: 0 },   // -1..1
   heroReveal: { current: 0 },
+  featureReveal: { current: 1 }, // the x-ray section: 1 = solid, 0 = drawn as lime lines
   studioReveal: { current: 0 },
   focus: null as DeviceKind | null, // Devices page selection
   focusPoint: new Vector3(0, 0.2, 0), // what the lens is focused on

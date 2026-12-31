@@ -100,11 +100,11 @@ function Pedestal({ radius = 0.95, glow = true }: { radius?: number; glow?: bool
     <group>
       <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[radius, radius * 1.04, 0.32, 96]} />
-        <meshPhysicalMaterial color="#13232B" roughness={0.42} metalness={0.6} clearcoat={0.6} clearcoatRoughness={0.3} />
+        <meshPhysicalMaterial color="#161718" roughness={0.42} metalness={0.6} clearcoat={0.6} clearcoatRoughness={0.3} />
       </mesh>
       <mesh position={[0, 0.322, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[radius * 0.96, radius * 0.985, 128]} />
-        <meshBasicMaterial ref={ring} color="#E9A23B" transparent opacity={0.12} toneMapped={false} />
+        <meshBasicMaterial ref={ring} color="#C9F065" transparent opacity={0.12} toneMapped={false} />
       </mesh>
     </group>
   );
@@ -122,21 +122,21 @@ export function Studio({ quality }: { quality: Quality }) {
   return (
     <>
       <StudioCamera />
-      <color attach="background" args={["#08131A"]} />
-      <fog attach="fog" args={["#08131A", 9, 26]} />
+      <color attach="background" args={["#0E0F10"]} />
+      <fog attach="fog" args={["#0E0F10", 9, 26]} />
       <Environment files={HDRI} environmentIntensity={0.38} environmentRotation={[0, SKY_ROT_Y + 1.4, 0]} />
       <ambientLight intensity={0.08} />
 
       <SpotLight ref={key} position={[-3.2, 6.2, 2.4]} angle={0.42} penumbra={0.75} intensity={140} distance={18} decay={2}
-        color="#FFE1B3" castShadow={quality !== "light"} shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002}
+        color="#F4F2EC" castShadow={quality !== "light"} shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002}
         volumetric={quality !== "light"} attenuation={7.5} anglePower={4.5} opacity={0.38} radiusTop={0.12} radiusBottom={2.6} />
-      <spotLight position={[3.6, 3.2, -4.4]} angle={0.5} penumbra={1} intensity={60} color="#7FD1C7" distance={16} decay={2} />
-      <pointLight position={[0, 0.6, 3]} intensity={1.2} color="#E9A23B" distance={6} />
+      <spotLight position={[3.6, 3.2, -4.4]} angle={0.5} penumbra={1} intensity={40} color="#DDE3D0" distance={16} decay={2} />
+      <pointLight position={[0, 0.6, 3]} intensity={0.8} color="#E6EADF" distance={6} />
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[60, 60]} />
         <MeshReflectorMaterial resolution={res} blur={[380, 120]} mixBlur={1} mixStrength={2.2} mixContrast={1.1} mirror={0.55}
-          roughness={0.9} roughnessMap={rough} metalness={0.55} color="#0C1A21" depthScale={1.1}
+          roughness={0.9} roughnessMap={rough} metalness={0.55} color="#101112" depthScale={1.1}
           minDepthThreshold={0.35} maxDepthThreshold={1.4} />
       </mesh>
 

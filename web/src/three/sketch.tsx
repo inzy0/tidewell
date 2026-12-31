@@ -10,6 +10,9 @@ export const RenderModeContext = createContext<RenderMode>("raster");
 interface Reveal { value: number }
 const RevealContext = createContext<Reveal>({ value: 1 });
 
+/** Lime lines drawn over solid devices (the landing's x-ray section). 0 = off, 1 = full. */
+export const xray = { current: 0 };
+
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 export const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
@@ -48,7 +51,7 @@ function applyDissolve(mat: THREE.MeshPhysicalMaterial, reveal: Reveal) {
         if (n > edge) discard;
         float burn = 1.0 - smoothstep(0.0, 0.05, edge - n);`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(2.4, 1.1, 0.25) * burn * step(solid, 0.999);`);
+        totalEmissiveRadiance += vec3(1.5, 2.2, 0.45) * burn * step(solid, 0.999);`);
   };
   mat.customProgramCacheKey = () => "tidewell-dissolve";
 }
@@ -61,7 +64,7 @@ export type PartProps = {
   shadow?: boolean;
 } & Omit<ThreeElements["mesh"], "geometry" | "material">;
 
-export function Part({ geometry, material, edgeAngle = 28, lineColor = "#EAF2EF", shadow = true, ...mesh }: PartProps) {
+export function Part({ geometry, material, edgeAngle = 28, lineColor = "#C9F065", shadow = true, ...mesh }: PartProps) {
   const mode = useContext(RenderModeContext);
   const reveal = useContext(RevealContext);
   const meshRef = useRef<THREE.Mesh>(null);
@@ -101,7 +104,7 @@ export function Part({ geometry, material, edgeAngle = 28, lineColor = "#EAF2EF"
     if (lineMat.current && edges) {
       lineMat.current.dashSize = edges.max * draw + 1e-4;
       lineMat.current.gapSize = edges.max * 1.05;
-      lineMat.current.opacity = (1 - 0.94 * solid) * Math.min(1, draw * 3);
+      lineMat.current.opacity = Math.max((1 - solid) * Math.min(1, draw * 3), xray.current * draw);
     }
     if (meshRef.current) {
       meshRef.current.visible = solid > 0.001;

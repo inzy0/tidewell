@@ -5,7 +5,7 @@ import { fmtValue } from "./metrics";
 
 const W = 300, H = 72, PAD = 6;
 
-export function Spark({ days, metric, unit, color = "#E9A23B" }: { days: DayPoint[]; metric: Metric; unit: string; color?: string }) {
+export function Spark({ days, metric, unit, color = "#121314" }: { days: DayPoint[]; metric: Metric; unit: string; color?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const id = useId();
   if (days.length < 2) return <p className="small muted" style={{ marginTop: "0.6rem" }}>Not enough days yet to draw a trend.</p>;
@@ -26,16 +26,16 @@ export function Spark({ days, metric, unit, color = "#E9A23B" }: { days: DayPoin
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-labelledby={id}
         onPointerMove={pick} onPointerLeave={() => setHover(null)}>
         <title id={id}>{`${days.length}-day trend, from ${fmtValue(metric, days[0].value)} to ${fmtValue(metric, days[last].value)} ${unit}`}</title>
-        <line x1={0} x2={W} y1={H - 0.5} y2={H - 0.5} stroke="rgba(234,242,239,0.12)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <line x1={0} x2={W} y1={H - 0.5} y2={H - 0.5} stroke="rgba(18,19,20,0.12)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         <path d={area} fill={color} opacity={0.1} />
         <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        {h !== null && <line x1={x(h)} x2={x(h)} y1={0} y2={H} stroke="rgba(234,242,239,0.35)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+        {h !== null && <line x1={x(h)} x2={x(h)} y1={0} y2={H} stroke="rgba(18,19,20,0.35)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
       </svg>
       {/* dots live in HTML so they stay round when the svg stretches */}
       {[h ?? last].map((i) => (
         <span key="dot" aria-hidden="true" style={{
           position: "absolute", left: `${(x(i) / W) * 100}%`, top: `${(y(days[i].value) / H) * 72}px`, width: 10, height: 10, marginLeft: -5, marginTop: -5,
-          borderRadius: "50%", background: color, boxShadow: "0 0 0 2px #0B171E",
+          borderRadius: "50%", background: color, boxShadow: "0 0 0 2px #FFFFFF",
         }} />
       ))}
       {h !== null && (
