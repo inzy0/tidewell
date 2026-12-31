@@ -12,6 +12,8 @@ export interface AdapterInfo {
   display_name: string;
   metrics: Metric[];
   auth: string;
+  /** open_wearables:* only: whether Open Wearables answered just now, and the ways in to use when it didn't */
+  ow_ready?: boolean; unavailable_reason?: string | null; fallbacks?: { adapter_id: string; name: string }[]; fallback_help?: string | null;
   push_based: boolean;
   max_history_days: number | null;
   available: boolean;
@@ -113,6 +115,10 @@ export interface PairSession {
   error: string | null; params: Record<string, unknown>;
   /** phone mode: where the QR points (null once claimed, or when the phone can't reach the vault) */
   qr_url?: string | null; vault_url?: string | null; phone?: string | null;
+  /** set when Open Wearables was off and pairing switched to a way in that works here */
+  switched_from?: { adapter_id: string; name: string; reason: string | null; help: string | null; others: { adapter_id: string; name: string }[] } | null;
+  /** an Open Wearables pairing that failed: other ways in for the same device */
+  fallbacks?: { adapter_id: string; name: string }[]; fallback_help?: string | null;
   uploads?: { job_id: string; state: "running" | "done" | "failed"; filename: string; kind: string | null; read: number; stored: number | null; error: string | null }[];
 }
 

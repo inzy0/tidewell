@@ -72,6 +72,24 @@ PROVIDERS = {
     "samsung": ("os_aggregator", "Samsung Health via Open Wearables SDK", None, None),
 }
 SDK_PROVIDERS = {"apple", "health_connect", "samsung"}
+
+# When Open Wearables isn't running (or isn't set up), each provider still has a way in that needs nothing else running.
+# First entry = what pairing switches to automatically; the rest are offered as buttons. "help" says how to get the data out.
+FALLBACKS = {
+    "apple": (["os:healthkit", "file:import"], "On the iPhone: Health app, your picture, Export All Health Data. Send the export.zip from the phone (scan the code) or upload it here."),
+    "health_connect": (["os:health_connect", "file:import"], "Link the phone with the code, or upload a CSV, FIT or TCX file from any app that writes to Health Connect."),
+    "samsung": (["os:health_connect", "file:import"], "Samsung Health shares into Health Connect. Link the phone with the code, or upload an exported CSV, FIT or TCX file."),
+    "garmin": (["file:import", "ble:heart_rate"], "Garmin Connect (web): open an activity, the gear icon, Export Original (FIT) or Export to TCX, then upload it. For live heart rate, turn on Broadcast Heart Rate on the watch and use Bluetooth."),
+    "polar": (["file:import", "ble:heart_rate"], "Polar Flow (web): open a training session, Export session, choose TCX or the original file, then upload it. Polar straps and watches can also send live heart rate over Bluetooth."),
+    "suunto": (["file:import", "ble:heart_rate"], "Suunto app: open a workout, the menu, Export as FIT, then upload it. Many Suunto watches can also broadcast heart rate over Bluetooth."),
+    "whoop": (["ble:heart_rate", "file:import"], "WHOOP app: turn on Broadcast Heart Rate to stream it over Bluetooth, or export your data from the app and upload a CSV with time and value columns."),
+    "fitbit": (["os:health_connect", "file:import"], "Fitbit shares into Health Connect (Android) and supports Google Takeout. Link the phone with the code, or upload a CSV, FIT or TCX export."),
+    "oura": (["os:healthkit", "os:health_connect", "file:import"], "The Oura app writes to Apple Health and Health Connect. Link the phone with the code, or upload a CSV export."),
+    "withings": (["os:healthkit", "os:health_connect", "file:import"], "Withings Health Mate writes to Apple Health and Health Connect. Link the phone with the code, or upload a CSV export."),
+    "ultrahuman": (["os:healthkit", "os:health_connect", "file:import"], "The Ultrahuman app writes to Apple Health and Health Connect. Link the phone with the code, or upload a CSV export."),
+    "strava": (["file:import"], "Strava: open an activity, the ... menu, Export Original (FIT, TCX or GPX), then upload it."),
+    "google_health": (["os:health_connect", "file:import"], "Link the phone with the code (Health Connect), or upload a CSV, FIT or TCX export."),
+}
 PAGE_LIMIT = 500
 
 
@@ -96,6 +114,14 @@ class OpenWearablesClient:
         if r.status_code >= 400:
             raise AdapterError(f"open-wearables {r.status_code}: {r.text[:300]}")
         return r.json() if r.content else None
+
+    def alive(self) -> bool:
+        """True when anything answers at the base URL (any HTTP status): a refused connection or timeout means it isn't running."""
+        try:
+            self.http.get("/", timeout=1.5)
+            return True
+        except httpx.HTTPError:
+            return False
 
     def create_user(self) -> str:
         # Deliberately no first_name/last_name/email: PII stays in the Tier 1 vault.

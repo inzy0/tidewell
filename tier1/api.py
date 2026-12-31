@@ -250,7 +250,8 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
     # ------------------------------------------------------------------ device picker
     @app.get("/api/bridges")
     def bridges():
-        return registry.catalog()
+        addr = phone_address() or {}
+        return registry.catalog(phone_ok=bool(addr.get("public_url") or addr.get("lan_urls")))
 
     @app.get("/api/connections")
     def connections(s: Session = Depends(session)):
@@ -447,6 +448,8 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
             _err(e, 404)
         except PermissionError as e:
             _err(e, 409)
+        except RuntimeError as e:
+            _err(e, 503)
 
     @app.get("/api/pair/{sid}")
     def pair_view(sid: str, s: Session = Depends(session)):

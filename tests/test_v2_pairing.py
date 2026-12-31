@@ -222,3 +222,45 @@ def test_env_file_loads_without_overriding(tmp_path, monkeypatch):
     import os
     assert os.environ["TIER1_X_TEST"] == "a b" and os.environ["TIER1_Y_TEST"] == "from-env"
     monkeypatch.delenv("OW_BASE_URL"); monkeypatch.delenv("TIER1_X_TEST")
+
+
+# ---------------------------------------------------------------- Open Wearables switched off: every device still has a way in
+def test_open_wearables_down_switches_to_a_way_that_works(tmp_path):
+    app = __import__("tier1.api", fromlist=["create_app"]).create_app(
+        Settings(data_dir=tmp_path, demo_adapters=True, ow_base_url="http://127.0.0.1:9", ow_api_key="k"))  # nothing listens on port 9
+    app.state.pairing.pace, app.state.pairing.poll_s, app.state.pairing.timeout_s = 0.01, 0.05, 10
+    c = TestClient(app)
+    h = {"Authorization": "Bearer " + c.post("/api/auth/register", json={"login": "owdown", "password": "long enough pw"}).json()["token"]}
+    c.post("/api/consent/preset/full", headers=h)
+    cat = {a["adapter_id"]: a for v in c.get("/api/bridges", headers=h).json().values() for a in v}
+    for p in ("garmin", "fitbit", "oura", "whoop", "apple", "health_connect", "samsung", "strava"):
+        a = cat[f"open_wearables:{p}"]
+        assert a["available"] and a["ow_ready"] is False and a["fallbacks"], p
+        assert "isn't running" in a["unavailable_reason"]
+    v = c.post("/api/pair", json={"adapter_id": "open_wearables:health_connect"}, headers=h).json()
+    assert v["adapter_id"] in ("os:health_connect", "file:import")   # phone first only when a phone can reach the vault
+    assert v["switched_from"]["adapter_id"] == "open_wearables:health_connect" and v["switched_from"]["help"]
+    v = c.post("/api/pair", json={"adapter_id": "open_wearables:garmin"}, headers=h).json()
+    assert v["adapter_id"] == "file:import" and any(o["adapter_id"] == "ble:heart_rate" for o in v["switched_from"]["others"])
+    # the file route it switched to really stores readings
+    sid = v["session_id"]
+    for _ in range(100):
+        v = c.get(f"/api/pair/{sid}", headers=h).json()
+        if v["connection_id"]:
+            break
+        time.sleep(0.02)
+    csv = "timestamp,heart_rate_bpm\n2026-12-01T08:00:00+05:30,61\n"
+    assert c.post(f"/api/ingest/{v['connection_id']}/file", headers=h, json={"filename": "hr.csv", "content_b64": base64.b64encode(csv.encode()).decode()}).status_code == 200
+    c.post(f"/api/pair/{sid}/check", headers=h)
+    assert _until_done(c, h, sid)["state"] == "success"
+
+
+def test_open_wearables_failure_mid_pairing_offers_other_ways(tmp_path):
+    app, c, h = _client(tmp_path)
+    reg = app.state.pairing.registry
+    reg._ow_seen = (time.monotonic(), True, None)          # looked up as running, then it stops before the link is made
+    reg.settings.ow_base_url, reg.settings.ow_api_key = "http://127.0.0.1:9", "k"
+    v = c.post("/api/pair", json={"adapter_id": "open_wearables:oura"}, headers=h).json()
+    assert v["mode"] == "oauth"
+    v = _until_done(c, h, v["session_id"])
+    assert v["state"] == "failed" and {f["adapter_id"] for f in v["fallbacks"]} >= {"os:healthkit", "file:import"}

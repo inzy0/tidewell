@@ -72,6 +72,22 @@ class Pairing:
     # ------------------------------------------------------------------ public
     def start(self, s, adapter_id: str, params: dict | None = None) -> dict:
         adapter = self.registry.get(adapter_id)
+        switched = None
+        if adapter_id.startswith("open_wearables:"):
+            ready, reason = self.registry.ow_status()
+            if not ready:
+                # Open Wearables is off: switch to the first way in that works here and keep the others as options.
+                addr = self.address_fn() if self.address_fn else {}
+                # a phone that can't reach this vault yet would stall a phone route: the routes that work now go first
+                fb, help_ = self.registry.fallbacks(adapter_id, phone_ok=bool(addr.get("public_url") or addr.get("lan_urls")))
+                keep = self.engine.consent.collectable(s.account_id)
+                usable = [i for i in fb if keep & set(self.registry.get(i).capabilities.metrics)] or fb
+                if not usable:
+                    raise RuntimeError(f"{reason}, and {adapter.display_name} has no other way in yet.")
+                switched = {"adapter_id": adapter_id, "name": adapter.display_name, "reason": reason, "help": help_,
+                            "others": [{"adapter_id": i, "name": self.registry.get(i).display_name} for i in fb if i != usable[0]]}
+                adapter_id = usable[0]
+                adapter = self.registry.get(adapter_id)
         if not (self.engine.consent.collectable(s.account_id) & set(adapter.capabilities.metrics)):
             raise PermissionError("Nothing from this device is set to be kept yet. "
                                   "Choose which of its data types your vault keeps, then pair.")
@@ -82,7 +98,7 @@ class Pairing:
               "steps": [{"key": k, "label": lab, "state": "pending", "detail": None, "at": None} for k, lab in STEPS[mode]],
               "connection_id": None, "candidates": None, "code": None, "authorization_url": None,
               "result": None, "error": None, "params": params or {}, "_s": s, "_cancel": False, "_select": None,
-              "_check": False}
+              "_check": False, "switched_from": switched}
         with self.lock:
             self._gc()
             self.sessions[sid] = ps
@@ -243,6 +259,11 @@ class Pairing:
             ps["_t"] = time.time()
 
     def _finish(self, ps, state, error=None):
+        if state == "failed" and ps["adapter_id"].startswith("open_wearables:") and not ps.get("fallbacks"):
+            fb, help_ = self.registry.fallbacks(ps["adapter_id"])
+            ps["fallbacks"] = [{"adapter_id": i, "name": self.registry.get(i).display_name} for i in fb]
+            ps["fallback_help"] = help_
+            self.registry._ow_seen = None    # look again next time instead of trusting the cached "running"
         with self.lock:
             ps["state"] = state
             ps["error"] = error

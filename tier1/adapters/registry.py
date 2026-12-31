@@ -5,7 +5,9 @@ from .base import DeviceAdapter
 from .ble_gatt import PROFILE_CHARS, BleGattAdapter
 from .file_import import FileImportAdapter
 from .mock import MockAdapter, MockTrainingWatch
-from .open_wearables import PROVIDERS, OpenWearablesAdapter, OpenWearablesClient
+import time
+
+from .open_wearables import FALLBACKS, PROVIDERS, OpenWearablesAdapter, OpenWearablesClient
 from .os_aggregator import HealthConnectAdapter, HealthKitAdapter
 
 
@@ -49,12 +51,45 @@ class Registry:
             self._ow = OpenWearablesClient(s.ow_base_url, s.ow_api_key, transport=self._ow_transport)
         return self._ow
 
-    def catalog(self) -> dict[str, list[dict]]:
-        ow_ready = bool(self.settings.ow_base_url and self.settings.ow_api_key)
+    def ow_status(self) -> tuple[bool, str | None]:
+        """(ready, reason). Checked live (cached 20 s), because a configured instance can still be switched off."""
+        s = self.settings
+        if not (s.ow_base_url and s.ow_api_key):
+            return False, "Open Wearables isn't set up on this vault"
+        now = time.monotonic()
+        cached = getattr(self, "_ow_seen", None)
+        if cached and now - cached[0] < 20:
+            return cached[1], cached[2]
+        ok = self._ow_client().alive()
+        reason = None if ok else f"Open Wearables isn't running at {s.ow_base_url}"
+        self._ow_seen = (now, ok, reason)
+        return ok, reason
+
+    def fallbacks(self, adapter_id: str, phone_ok: bool = True) -> tuple[list[str], str | None]:
+        """Ways in that don't need Open Wearables, for an open_wearables:<provider> adapter. When a phone can't reach
+        this vault yet, phone routes go last, so the first one offered works straight away."""
+        if not adapter_id.startswith("open_wearables:"):
+            return [], None
+        ids, help_ = FALLBACKS.get(adapter_id.split(":", 1)[1], (["file:import"], None))
+        ids = [i for i in ids if i in self.adapters]
+        if not phone_ok:
+            ids = [i for i in ids if not i.startswith("os:")] + [i for i in ids if i.startswith("os:")]
+        return ids, help_
+
+    def catalog(self, phone_ok: bool = True) -> dict[str, list[dict]]:
+        ow_ready, ow_reason = self.ow_status()
         out: dict[str, list[dict]] = {"os_aggregator": [], "cloud_oauth": [], "direct_device": []}
         for a in self.adapters.values():
             d = a.describe()
-            d["available"] = ow_ready if a.adapter_id.startswith("open_wearables:") else True
+            d["available"] = True
+            if a.adapter_id.startswith("open_wearables:"):
+                fb, help_ = self.fallbacks(a.adapter_id, phone_ok)
+                d["ow_ready"] = ow_ready
+                if not ow_ready:     # still offered: pairing switches to a way in that works here
+                    d["unavailable_reason"] = ow_reason
+                    d["fallbacks"] = [{"adapter_id": i, "name": self.adapters[i].display_name} for i in fb]
+                    d["fallback_help"] = help_
+                    d["available"] = bool(fb)
             d["demo"] = a.adapter_id.startswith("mock:")
             out[a.bridge].append(d)
         return out

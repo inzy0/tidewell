@@ -194,6 +194,7 @@ export default function Connect() {
   }
 
   const all = bridges.data ? Object.values(bridges.data).flat() : [];
+  const startId = (id: string) => { const a = all.find((x) => x.adapter_id === id); if (a) start(a); else setErr("That way in isn't on this vault."); };
   const ways = BRIDGES.map((b) => ({ b, list: (bridges.data?.[b] ?? []).filter((a) => pick.match(a) || a.provider === "file" || a.demo) }));
 
   return (
@@ -243,6 +244,7 @@ export default function Connect() {
                       <b>{a.display_name}</b>
                       <span className="mode">{MODE_LABEL[modeOf(a)]}</span>
                       <span>{a.metrics.slice(0, 3).map((m) => METRIC_LABEL[m]).join(", ")}{a.metrics.length > 3 ? ` and ${a.metrics.length - 3} more` : ""}</span>
+                      {a.ow_ready === false && a.fallbacks?.length ? <span className="fallback-note">Open Wearables is off here, so this connects by {a.fallbacks[0].name}</span> : null}
                     </button>
                   ))}
                 </div>
@@ -263,6 +265,18 @@ export default function Connect() {
             </div>
             {ps.state === "running" && <button className="btn quiet small" onClick={async () => setPs(await api.pairCancel(ps.session_id))}>Cancel</button>}
           </div>
+
+          {ps.switched_from && (
+            <div className="switched" role="note">
+              <p><b>{ps.switched_from.name}</b> goes through Open Wearables, which isn't running on this vault{ps.switched_from.reason ? ` (${ps.switched_from.reason.replace(/^Open Wearables isn't running at /, "expected at ")})` : ""}. So this uses <b>{ps.name}</b> instead, which needs nothing else running.</p>
+              {ps.switched_from.help && <p className="sub">{ps.switched_from.help}</p>}
+              {ps.state === "running" && ps.switched_from.others.length > 0 && (
+                <div className="row">
+                  {ps.switched_from.others.map((o) => <button key={o.adapter_id} className="btn quiet small" onClick={async () => { await api.pairCancel(ps.session_id).catch(() => null); startId(o.adapter_id); }}>Use {o.name}</button>)}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="pair-grid">
             <Timeline ps={ps} />
@@ -285,8 +299,10 @@ export default function Connect() {
               {(ps.state === "failed" || ps.state === "cancelled") && (
                 <div className="pair-done">
                   {ps.error && <p className={ps.state === "failed" ? "error" : "sub"} style={{ marginTop: 0 }}>{ps.error}</p>}
+                  {ps.fallbacks?.length ? <p className="sub">This device has other ways in that don't need Open Wearables.{ps.fallback_help ? " " + ps.fallback_help : ""}</p> : null}
                   <div className="row" style={{ marginTop: "1rem" }}>
-                    <button className="btn" onClick={() => { const a = all.find((x) => x.adapter_id === ps.adapter_id); if (a) start(a); }}>Try again</button>
+                    {ps.fallbacks?.map((f, i) => <button key={f.adapter_id} className={i === 0 ? "btn" : "btn quiet"} onClick={() => startId(f.adapter_id)}>Use {f.name}</button>)}
+                    <button className={ps.fallbacks?.length ? "btn quiet" : "btn"} onClick={() => startId(ps.adapter_id)}>Try again</button>
                     <button className="btn quiet" onClick={() => setPs(null)}>Choose another way</button>
                   </div>
                 </div>

@@ -665,3 +665,10 @@ table.rel tr.faint { color: var(--foam-3); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Open Wearables switched off: the way in that is used instead */
+.adapter span.fallback-note { color: var(--ink); background: color-mix(in srgb, var(--lime) 45%, transparent); border-radius: 6px; padding: 0.2rem 0.4rem; margin-top: 0.45rem; }
+.switched { margin-top: 1rem; padding: 0.9rem 1rem; border-radius: 12px; background: color-mix(in srgb, var(--lime) 22%, var(--white, #fff)); border: 1px solid color-mix(in srgb, var(--lime) 70%, transparent); }
+.switched p { margin: 0; }
+.switched p + p, .switched .row { margin-top: 0.5rem; }
+.switched .row { gap: 0.5rem; flex-wrap: wrap; }
