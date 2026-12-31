@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useApi } from "../App";
@@ -10,6 +10,13 @@ export default function SignIn() {
   const [login, setLogin] = useState(""), [password, setPassword] = useState(""), [name, setName] = useState(""), [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const live = api.mode === "live";
+  // keep looking while no vault answers, so starting it is enough: no reload needed
+  useEffect(() => { if (live) setError(null); }, [live]);
+  useEffect(() => {
+    if (live) return;
+    const t = setInterval(() => { api.probe(); }, 3000);
+    return () => clearInterval(t);
+  }, [live]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -66,7 +73,8 @@ export default function SignIn() {
           <p className="small muted" style={{ marginTop: "1rem" }}>
             {live ? <>Connected to your vault at {api.base.replace(/^https?:\/\//, "")}.</> :
               api.mode === "unknown" ? "Looking for your vault on this computer." :
-                <>No vault found on this computer. Start it with <b>python -m tier1</b> in the tidewell folder, then check again. Your browser may ask to let this site reach devices on your network: allow it, because that is how it talks to the vault.</>}
+                api.blocked === "denied" ? <>Your browser is blocking this site from reaching the vault on this computer. Click the icon at the left of the address bar, open the site's permissions, and set <b>Local network access</b> to Allow. Then reload.</> :
+                <>Looking for your vault on this computer. Start it with <b>scripts\start-vault.cmd</b> in the tidewell folder; this page connects by itself once it is running. When the browser asks to let this site reach devices on your network, allow it: that is how it talks to the vault.</>}
           </p>
         </form>
       </div>

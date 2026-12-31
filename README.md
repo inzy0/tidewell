@@ -27,6 +27,14 @@ docs/architecture.md   Mermaid diagram, boundary rules, schema, dedup, revocatio
 
 ## Run it
 
+Everyday use: double-click `scripts\start-vault.cmd`, or run
+`powershell -ExecutionPolicy Bypass -File scripts\autostart.ps1` once so the vault starts, with no
+window, each time you sign in to Windows (`-Remove` turns that off). Then open
+https://inzy0.github.io/tidewell/. The page connects by itself once the vault answers. The log is in
+`%USERPROFILE%\.tier1-vault\vault.log`.
+
+Setting up from scratch:
+
 ```powershell
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt

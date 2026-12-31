@@ -10,6 +10,8 @@ const DEFAULT_BASE = ELSEWHERE ? "http://127.0.0.1:8780" : location.origin;
 
 // "offline": no vault answered. The sample vault only opens when someone asks for it.
 export type Mode = "unknown" | "live" | "offline" | "demo";
+/** Why the public site can't reach the vault: nothing answered, or the browser refused to ask. */
+export type Blocked = "none" | "denied" | "prompt" | "unknown";
 
 export type PhoneLink = { token: string; subject: string; connection_id: string; adapter_id: string; name: string; expires_at: number; base: string };
 
@@ -29,6 +31,17 @@ class Client {
   onChange(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
   private emit() { this.listeners.forEach((f) => f()); }
 
+  blocked: Blocked = "none";
+
+  /** Chromium asks before a public site may call 127.0.0.1 ("local network access"). Read that state. */
+  async networkPermission(): Promise<Blocked> {
+    if (!ELSEWHERE || !navigator.permissions) return "none";
+    try {
+      const st = await navigator.permissions.query({ name: "local-network-access" as PermissionName });
+      return st.state === "granted" ? "none" : st.state === "denied" ? "denied" : "prompt";
+    } catch { return "unknown"; }   // a browser without the permission: nothing to ask for
+  }
+
   async probe(): Promise<Mode> {
     try {
       const ctl = new AbortController();
@@ -41,6 +54,7 @@ class Client {
     } catch {
       this.mode = "offline";
     }
+    this.blocked = this.mode === "live" ? "none" : await this.networkPermission();
     this.emit();
     return this.mode;
   }
