@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import threading
 import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -269,6 +270,8 @@ def _local_date(utc_iso: str, tz: str | None) -> str:
 class Intelligence:
     def __init__(self, db: Database, registry=None, engine=None, clock=now_utc):
         self.db, self.registry, self.engine, self.clock = db, registry, engine, clock
+        # one run at a time: the series fallback (SDNN for RMSSD) is per run state kept in SERIES_FALLBACK
+        self._run_lock = threading.Lock()
 
     # -- storage
     def params(self, account_id: str) -> dict:
@@ -312,6 +315,10 @@ class Intelligence:
 
     # -- the run
     def run(self, s, account_id: str, pull: bool = False, trigger: str = "manual") -> dict:
+        with self._run_lock:
+            return self._run(s, account_id, pull, trigger)
+
+    def _run(self, s, account_id: str, pull: bool, trigger: str) -> dict:
         p = self.params(account_id)
         started = self.clock()
         stages: list[dict] = []
@@ -541,12 +548,12 @@ class Intelligence:
             e = phys.get(key)
             w = p[wk]
             if not e or e["z"] is None or w <= 0:
-                comps.append({"key": key, "label": SERIES[key]["label"], "weight": w, "z": None, "contribution": None})
+                comps.append({"key": key, "label": _label(key), "weight": w, "z": None, "contribution": None})
                 continue
             zc = max(-clip, min(clip, e["z"] * sign))
             wsum += w
             acc += w * zc
-            comps.append({"key": key, "label": SERIES[key]["label"], "weight": w, "z": e["z"], "signed_clipped_z": round(zc, 2),
+            comps.append({"key": key, "label": _label(key), "weight": w, "z": e["z"], "signed_clipped_z": round(zc, 2),
                           "contribution": None})
         if wsum > 0:
             score = 50 + 50 * acc / (clip * wsum)
@@ -735,6 +742,11 @@ class Intelligence:
 
 
 SERIES_FALLBACK: dict[str, dict] = {}
+
+
+def _label(key: str) -> str:
+    """The series' label for this run: 'HRV (SDNN)' when RMSSD was missing and SDNN stood in."""
+    return SERIES_FALLBACK.get(key, SERIES[key])["label"]
 _AMOUNTS = {"sleep", "steps", "load"}
 
 

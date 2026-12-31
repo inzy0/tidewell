@@ -84,7 +84,8 @@ class OpenWearablesClient:
         try:
             r = self.http.request(method, API + path, **kw)
         except httpx.TransportError as e:
-            raise TransientError(f"open-wearables unreachable: {e}") from e
+            raise TransientError(f"Open Wearables isn't answering at {self.http.base_url}. Start it "
+                                 "(docker compose up -d in vendor/open-wearables), then try again.") from e
         if r.status_code == 429 or r.status_code >= 500:
             ra = r.headers.get("Retry-After")
             raise TransientError(f"open-wearables {r.status_code}", float(ra) if ra and ra.isdigit() else None)

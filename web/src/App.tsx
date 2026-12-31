@@ -17,6 +17,7 @@ import Sync from "./pages/app/Sync";
 import Outbox from "./pages/app/Outbox";
 import Assistant from "./pages/app/Assistant";
 import RenderShot from "./three/RenderShot";
+import Phone from "./pages/Phone";
 
 export function useApi() {
   return useSyncExternalStore((f) => api.onChange(f), () => `${api.mode}|${api.token}|${api.subject}`);
@@ -121,6 +122,8 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 export default function App() {
   const { pathname } = useLocation();
   if (pathname.startsWith("/render/")) return <Routes><Route path="/render/:kind" element={<RenderShot />} /></Routes>;
+  // the phone page skips the 3D stage: it has to open fast on a phone, often on mobile data
+  if (pathname === "/phone") return <Phone />;
   return <Site />;
 }
 

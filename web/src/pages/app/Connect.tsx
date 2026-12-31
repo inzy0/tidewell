@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { AdapterInfo, Bridge, Metric, PairMode, PairSession } from "../../api/types";
@@ -10,7 +11,7 @@ import { KINDS } from "./Devices";
 
 const BRIDGES: Bridge[] = ["direct_device", "cloud_oauth", "os_aggregator"];
 const MODE_LABEL: Record<PairMode, string> = {
-  ble: "Bluetooth pairing", oauth: "Sign in at the provider", phone: "Pairing code", file: "File upload", simulated: "Simulated",
+  ble: "Bluetooth pairing", oauth: "Sign in at the provider", phone: "Scan a QR code", file: "File upload", simulated: "Simulated",
 };
 const modeOf = (a: AdapterInfo): PairMode => a.adapter_id.startsWith("mock:") ? "simulated" : a.adapter_id.startsWith("ble:") ? "ble"
   : a.adapter_id.startsWith("open_wearables:") ? "oauth" : a.adapter_id.startsWith("os:") ? "phone" : "file";
@@ -40,6 +41,17 @@ function Timeline({ ps }: { ps: PairSession }) {
       ))}
     </ol>
   );
+}
+
+function QR({ text }: { text: string }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let on = true;
+    QRCode.toString(text, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#121314", light: "#FFFFFF" } })
+      .then((v) => { if (on) setSvg(v); }).catch(() => { if (on) setSvg(""); });
+    return () => { on = false; };
+  }, [text]);
+  return <div className="qr" role="img" aria-label="QR code that links your phone to this vault" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 function Action({ ps, onChange }: { ps: PairSession; onChange: (p: PairSession) => void }) {
@@ -79,15 +91,46 @@ function Action({ ps, onChange }: { ps: PairSession; onChange: (p: PairSession) 
   }
   if (ps.mode === "phone" && active === "phone" && ps.code) {
     return (
+      <div className="pair-action phone-pair">
+        {ps.qr_url ? (
+          <>
+            <QR text={ps.qr_url} />
+            <p className="sub">Point your phone's camera at the code and open the link. It opens Tidewell on the phone, linked to this vault. The code works once.</p>
+            <details className="manual">
+              <summary>Camera not working? Type it in instead</summary>
+              <p className="sub">On the phone, open <b>{ps.vault_url}/#/phone</b> and enter:</p>
+              <div className="code" aria-label={`Pairing code ${ps.code.split("").join(" ")}`}>{ps.code.split("").map((d, i) => <span key={i}>{d}</span>)}</div>
+            </details>
+          </>
+        ) : (
+          <>
+            <h3>Your phone can't reach this vault yet</h3>
+            <p className="sub">The vault only listens on this computer. Restart it in one of these ways, then pair again:</p>
+            <dl className="kv one">
+              <div><dt>Same Wi-Fi as this computer</dt><dd><code>set TIER1_LAN=1</code> then <code>python -m tier1</code>. Windows may ask to allow it on private networks.</dd></div>
+              <div><dt>From anywhere</dt><dd>Put an https address in front of the vault (a tunnel or a server) and set <code>TIER1_PUBLIC_URL</code> to it.</dd></div>
+            </dl>
+          </>
+        )}
+      </div>
+    );
+  }
+  if (ps.mode === "phone" && active === "first_sync") {
+    const ups = ps.uploads ?? [];
+    return (
       <div className="pair-action">
-        <p className="sub">Enter this code in the Tidewell phone bridge, with this vault's address.</p>
-        <div className="code" aria-label={`Pairing code ${ps.code.split("").join(" ")}`}>{ps.code.split("").map((d, i) => <span key={i}>{d}</span>)}</div>
-        <dl className="kv">
-          <div><dt>Vault address</dt><dd>{location.origin}</dd></div>
-          <div><dt>Link</dt><dd>{ps.connection_id?.slice(0, 8)}</dd></div>
-        </dl>
-        <p className="sub">The phone bridge isn't released yet. Until it is, export from your phone's health app and use File import.</p>
-        {api.demoMode && <button className="btn quiet small" style={{ marginTop: "0.8rem" }} onClick={() => run(() => api.pairCheck(ps.session_id))}>Simulate the phone's upload</button>}
+        <h3>Linked to {ps.phone ?? "your phone"}</h3>
+        <p className="sub">On the phone, send your Apple Health export or a file. This page moves on as soon as readings are stored.</p>
+        {ups.length > 0 && (
+          <ul className="uploads">
+            {ups.map((u) => (
+              <li key={u.job_id} className={u.state}>
+                <b>{u.filename}</b>
+                <span>{u.state === "running" ? `Reading, ${u.read.toLocaleString()} records so far` : u.state === "done" ? `${(u.stored ?? 0).toLocaleString()} new readings` : u.error}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     );
   }

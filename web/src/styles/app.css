@@ -573,6 +573,63 @@ table.rel tr.faint { color: var(--foam-3); }
 .formulas div { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.8rem; font-size: var(--step--2); }
 .formulas dt { color: var(--foam-3); } .formulas dd { margin: 0; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.74rem; }
 
+
+/* ---------- phone pairing (computer side) ---------- */
+.qr { width: min(100%, 15rem); aspect-ratio: 1; background: var(--white); border-radius: 18px; padding: 0.7rem; box-shadow: 0 0 0 1px var(--line-l); }
+.qr svg { display: block; width: 100%; height: 100%; }
+.phone-pair .sub { margin-top: 0.8rem; max-width: 36ch; }
+.manual { margin-top: 0.9rem; }
+.manual summary { cursor: pointer; font-size: var(--step--1); }
+.manual b { word-break: break-all; }
+.kv.one { grid-template-columns: 1fr; }
+.kv code { font-size: 0.78rem; background: rgba(18, 19, 20, 0.07); padding: 0.05rem 0.35rem; border-radius: 5px; }
+.uploads { list-style: none; padding: 0; margin: 0.9rem 0 0; display: grid; gap: 0.4rem; }
+.uploads li { background: var(--white); border-radius: 12px; padding: 0.6rem 0.8rem; display: grid; gap: 0.1rem; }
+.uploads span { font-size: var(--step--2); color: var(--foam-2); }
+.uploads li.failed span { color: var(--bad); }
+
+/* ---------- Tidewell on a phone ---------- */
+.phone { min-height: 100dvh; background: var(--ink); color: var(--paper); padding: max(1rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom));
+  display: grid; gap: 0.75rem; align-content: start; max-width: 34rem; margin: 0 auto; }
+.phone-head { display: flex; align-items: center; justify-content: space-between; padding: 0.3rem 0.2rem 0.5rem; }
+.phone .brand { display: inline-flex; align-items: center; gap: 0.5rem; font: 500 1.15rem var(--display); letter-spacing: -0.02em; }
+.phone .brand svg { width: 28px; height: 28px; }
+.phone .pill { font-size: 0.75rem; padding: 0.25rem 0.65rem; border-radius: 999px; background: var(--lime); color: var(--ink); }
+.phone .card { --foam: var(--ink); --foam-2: rgba(18, 19, 20, 0.7); --foam-3: rgba(18, 19, 20, 0.5); --glass-edge: var(--line-l);
+  background: var(--paper); color: var(--ink); border-radius: 22px; padding: 1.2rem 1.15rem 1.3rem; display: grid; gap: 0.7rem; }
+.phone h1 { font: 500 1.6rem/1.1 var(--display); letter-spacing: -0.035em; }
+.phone h2 { font: 500 1.2rem/1.2 var(--display); letter-spacing: -0.02em; }
+.phone .sub { color: #5E6062; font-size: 0.92rem; line-height: 1.45; }
+.phone .btn { width: 100%; justify-content: center; min-height: 48px; }
+.phone .row-card { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.phone .row-card .btn { font-size: 0.9rem; }
+.claim { display: grid; gap: 0.45rem; }
+.claim label { font-size: 0.85rem; color: #5E6062; margin-top: 0.3rem; }
+.claim input { min-height: 50px; border-radius: 14px; border: 1px solid var(--line-l); background: var(--white); padding: 0 0.9rem; font-size: 1.05rem; color: var(--ink); }
+.claim input#code { font: 500 1.7rem var(--display); letter-spacing: 0.35em; text-align: center; font-variant-numeric: tabular-nums; }
+.claim input:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+.claim .btn { margin-top: 0.5rem; }
+.how { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.45rem; font-size: 0.93rem; line-height: 1.4; }
+.how li::marker { color: #7C7E80; }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; font-size: 0.9rem; }
+.field-row select { min-height: 42px; border-radius: 12px; border: 1px solid var(--line-l); background: var(--white); padding: 0 0.7rem; font-size: 0.95rem; color: var(--ink); }
+.phone .drop { padding: 1.3rem 1rem; min-height: 96px; align-content: center; }
+.progress { display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 0.6rem; font-size: 0.85rem; align-items: center; }
+.progress .bar { grid-column: 1 / -1; grid-row: 2; }
+.bar { position: relative; display: block; height: 6px; border-radius: 999px; background: rgba(18, 19, 20, 0.1); overflow: hidden; }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--ink); border-radius: 999px; transition: width 0.2s linear; }
+.bar.busy i { width: 35%; animation: slide 1.2s var(--ease) infinite; }
+@keyframes slide { from { left: -35%; } to { left: 100%; } }
+.job { display: grid; gap: 0.25rem; padding: 0.9rem; border-radius: 14px; background: var(--white); font-size: 0.9rem; }
+.job span { color: #5E6062; font-size: 0.85rem; line-height: 1.4; }
+.job.done { grid-template-columns: auto 1fr; column-gap: 0.7rem; align-items: center; }
+.job.done span:last-child { grid-column: 1 / -1; }
+.job.failed b { color: var(--bad); }
+.ok-dot { width: 30px; height: 30px; border-radius: 50%; background: var(--lime); display: grid; place-items: center; }
+.ok-dot svg { width: 16px; height: 16px; }
+.phone-foot { font-size: 0.78rem; color: #8C8E90; text-align: center; padding: 0.4rem 1rem; }
+@media (prefers-reduced-motion: reduce) { .bar.busy i { animation: none; width: 100%; opacity: 0.4; } }
+
 @media (max-width: 900px) {
   .intro .grid, .banner, .box-grid, .steps-grid, .talk-panel, .spec-table { grid-template-columns: 1fr; }
   .stats, .svc { grid-template-columns: 1fr 1fr; }

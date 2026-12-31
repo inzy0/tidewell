@@ -31,7 +31,7 @@ docs/architecture.md   Mermaid diagram, boundary rules, schema, dedup, revocatio
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python scripts\vendor_sync.py --clone     # only if vendor/ is missing
-.venv\Scripts\python -m pytest                          # 61 tests
+.venv\Scripts\python -m pytest                          # 69 tests
 .venv\Scripts\python scripts\demo_pipeline.py           # mock data through every stage, writes out\demo\
 .venv\Scripts\python scripts\build_demo_v2.py          # regenerates web\public\demo\v2.json for the offline site
 cd web; npm install; npm run build; cd ..                # builds the Tidewell interface into web\dist
@@ -51,6 +51,12 @@ Environment (all optional):
 | `TIER1_EGRESS_RAW` | `never` (default) or `scrubbed` |
 | `TIER1_DEMO` | show the mock devices in the picker (default on) |
 | `TIER1_BACKFILL_DAYS` | history wanted on first connection (default 30, clamped per provider) |
+| `TIER1_LAN` | `1` also listens on the home network, so a phone on the same Wi-Fi can pair (default off) |
+| `TIER1_PUBLIC_URL` | an https address in front of the vault (a tunnel or a server), used in the phone QR code |
+| `TIER1_ALLOWED_ORIGINS` | sites allowed to call the vault from a browser (default `https://inzy0.github.io`) |
+
+These can also go in a `.env` file next to `README.md`. git ignores that file, and real environment
+variables win over it.
 
 ## The Tidewell interface (web/)
 
@@ -72,7 +78,10 @@ Every device is modelled in code from primitives, so the site ships no model fil
   respected.
 - **Photo mode** (Devices page): re-renders the chosen device with `three-gpu-pathtracer` on WebGPU.
   It loads only when opened.
-- **Offline:** with no vault running, the site falls back to a demo vault, so it can be shown anywhere.
+- **Your vault, from the public site:** https://inzy0.github.io/tidewell/ talks to the vault running on your
+  computer at 127.0.0.1:8780. The vault allows only that site. It also answers the browser's
+  local-network check, so Chromium may ask once to let the site reach devices on your network. With no
+  vault running, the site says how to start one. Health data never passes through GitHub.
 
 ```powershell
 cd web
@@ -94,7 +103,7 @@ steps on a timeline as they happen.
 |---|---|
 | Bluetooth | scan, choose a device (signal strength shown, unrelated devices filtered out), pair, listen for the first readings, check |
 | Device account | create the link, sign in at the provider, wait for approval, first sync, check |
-| Phone health store | create the link, enter the 6-digit code in the phone bridge, wait for the first upload, check |
+| Phone health store | create the link, scan the QR code with the phone (or type its 6 digits), send data from the phone, check |
 | File import | create the link, upload, read, check |
 | Simulated | the demo devices, run through the same sync path |
 
@@ -105,6 +114,35 @@ waiting, or linked but no readings.
 The vault starts out keeping nothing. If some of a device's data types aren't kept yet, the page
 asks which to keep before pairing; it saves them as local only, not shared. The API refuses
 `POST /api/pair` with 409 when none of a device's types are kept.
+
+## Pairing a phone (QR code) and installing Tidewell on it
+
+Choose Apple Health or Health Connect on the Connect page. The computer shows a QR code. The phone's
+camera opens it, and the phone page links itself to the vault.
+
+- **Linking:**
+  - The QR carries a one-time token. The 6-digit code beside it can be typed in instead.
+  - Only a code that an unlocked vault is showing right now works. Each code works once.
+  - Wrong guesses are throttled after 10 a minute.
+  - The phone gets its own session (12 hours). It never sees the passphrase.
+- **Sending data:** a website can't read Apple Health or Health Connect directly, so the phone sends a file:
+  - **iPhone:** Health → your picture → Export All Health Data → Save to Files, then pick `export.zip`
+    on the phone page. `tier1/apple_export.py` reads it as a stream, so a multi-GB export is fine.
+    - Sleep stages are joined into one record per night, per source.
+    - Apple's `Cal` is read as kilocalories.
+    - Each record gets a stable id, so sending the same export twice adds nothing.
+    - You choose how far back: 30 days, 90 days, a year or everything.
+  - **Android, or any phone:** a FIT, TCX, CSV or JSON file goes into File import.
+- **Installing:** the phone page is an installable web app, with a manifest, icons and a service worker
+  that never caches `/api`.
+  - Android Chrome shows an Install button.
+  - On iPhone it's Share → Add to Home Screen. iOS has no install prompt, and an App Store app can't
+    come from a QR code.
+- **Reaching the vault:** by default the vault listens only on this computer, so the phone can't reach it.
+  - Same Wi-Fi: set `TIER1_LAN=1`.
+  - From anywhere: put an https address in front of the vault and set `TIER1_PUBLIC_URL`.
+  - With either on, a device other than this computer can claim a phone code and use the session it
+    gets. It can never create or unlock a vault: `/api/auth/*` and the API docs return 403.
 
 ## Intelligence v2
 
@@ -185,7 +223,8 @@ Verified here: every parser against byte-level or file-level fixtures (GATT SFLO
 PLX, BP, CGM, a generated FIT file with real CRCs, TCX, CSV), the vault, consent states,
 order-independent dedup, backfill, backoff, revocation rules, the Open Wearables adapter
 against a fake server built from its vendored schemas, the PII boundary, delivery
-retry/dead-letter, the HTTP API, every pairing mode (Bluetooth against simulated scan and
+retry/dead-letter, the HTTP API, phone pairing by QR with an Apple Health export (also driven
+end to end in emulated iPhone and Pixel browsers), every pairing mode (Bluetooth against simulated scan and
 notify data), and the Intelligence statistics against t-tables and hand-computed values.
 
 Not verified on this machine: a live Open Wearables stack (needs Docker), real

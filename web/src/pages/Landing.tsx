@@ -126,7 +126,7 @@ function Talk() {
   const ask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!q.trim()) return;
-    if (!api.signedIn) api.useDemo();
+    if (!api.signedIn) { setAnswer("Sign in to your vault first. Answers come from the readings stored on your computer."); return; }
     setBusy(true);
     try { const r = await api.chat(q.trim()); setAnswer(r.answer); }
     catch { setAnswer("The vault didn't answer. Check that Tidewell is running, then ask again."); }
@@ -136,7 +136,7 @@ function Talk() {
     <div className="talk-panel">
       <div>
         <h2>Ask your data.</h2>
-        <p className="sub">Questions are answered from the records in your vault, on your computer. {(!api.signedIn || api.token === "demo") && "Until you sign in, the demo vault answers."}</p>
+        <p className="sub">Questions are answered from the records in your vault, on your computer. {!api.signedIn && "Sign in to ask."}</p>
       </div>
       <form className="talk-form" onSubmit={ask}>
         <label htmlFor="talk-q">Your question</label>
@@ -181,7 +181,7 @@ export default function Landing() {
             <p className="tagline">Your body's data, kept by you.</p>
             <div className="hero-actions">
               <Link className="btn" to={enter}>Open your vault</Link>
-              <Link className="btn quiet" to="/app" onClick={() => api.useDemo()}>Try the demo vault</Link>
+              <Link className="btn quiet" to="/phone">Link your phone</Link>
             </div>
           </div>
           <button className="round big" onClick={() => go("intro")} aria-label="Scroll to how it works"><Down /></button>
@@ -254,7 +254,7 @@ export default function Landing() {
             <h3 id="banner-title">Counted twice, kept once.</h3>
             <div>
               <p style={{ maxWidth: "34ch", marginBottom: "1.2rem" }}>When your watch and phone both record the same run, the vault keeps the more direct reading and sets the copy aside.</p>
-              <Link className="btn dark" to="/app" onClick={() => api.useDemo()}>Try the demo vault</Link>
+              <Link className="btn dark" to="/app/connect">Connect a device</Link>
             </div>
           </div>
           <div className="shot"><img src={`${R}strap.png`} alt="A graphite chest strap with a lime logo" loading="lazy" /></div>

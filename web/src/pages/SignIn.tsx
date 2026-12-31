@@ -14,7 +14,7 @@ export default function SignIn() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!live) { setError("Your vault isn't running on this computer, so there is nothing to sign in to yet. Start it, or open the demo vault."); return; }
+    if (!live) { setError("Your vault isn't running on this computer, so there is nothing to sign in to yet. Start it, then check again."); return; }
     if (tab === "create" && password.length < 10) { setError("Use a passphrase of at least 10 characters."); return; }
     setBusy(true);
     try {
@@ -61,12 +61,12 @@ export default function SignIn() {
           {error && <p className="error" role="alert">{error}</p>}
           <div className="row" style={{ marginTop: "1.3rem" }}>
             <button className="btn" type="submit" disabled={busy}>{busy ? "Unlocking" : tab === "create" ? "Create vault" : "Unlock"}</button>
-            <button className="btn quiet" type="button" onClick={() => { api.useDemo(); nav("/app"); }}>Open the demo vault</button>
+            {!live && <button className="btn quiet" type="button" onClick={() => { setError(null); api.probe(); }}>Check again</button>}
           </div>
           <p className="small muted" style={{ marginTop: "1rem" }}>
             {live ? <>Connected to your vault at {api.base.replace(/^https?:\/\//, "")}.</> :
               api.mode === "unknown" ? "Looking for your vault on this computer." :
-                <>No vault found on this computer. Start it with <b>python -m tier1</b>, then reload this page.</>}
+                <>No vault found on this computer. Start it with <b>python -m tier1</b> in the tidewell folder, then check again. Your browser may ask to let this site reach devices on your network: allow it, because that is how it talks to the vault.</>}
           </p>
         </form>
       </div>

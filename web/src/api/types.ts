@@ -111,6 +111,9 @@ export interface PairSession {
   connection_id: string | null; candidates: BleCandidate[] | null; code: string | null; authorization_url: string | null;
   result: { readings: number; metrics: { metric: Metric; label: string; n: number }[]; first_at: string; last_at: string } | null;
   error: string | null; params: Record<string, unknown>;
+  /** phone mode: where the QR points (null once claimed, or when the phone can't reach the vault) */
+  qr_url?: string | null; vault_url?: string | null; phone?: string | null;
+  uploads?: { job_id: string; state: "running" | "done" | "failed"; filename: string; kind: string | null; read: number; stored: number | null; error: string | null }[];
 }
 
 // ---------------------------------------------------------------- intelligence v2

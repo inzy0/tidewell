@@ -7,11 +7,13 @@ from __future__ import annotations
 import base64
 import json
 import threading
+import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -19,7 +21,7 @@ from .adapters.base import AdapterError
 from .adapters.open_wearables import verify_svix, webhook_user_id
 from .adapters.os_aggregator import HealthConnectAdapter
 from .adapters.registry import Registry
-from .config import Settings
+from .config import Settings, lan_urls
 from .consent import ConsentStore
 from .crypto import InstallPepper
 from .db import Database
@@ -78,6 +80,18 @@ class Chat(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
 
+class PhoneClaim(BaseModel):
+    token: str | None = Field(None, max_length=200)
+    code: str | None = Field(None, max_length=12)
+    device: str | None = Field(None, max_length=200)
+
+
+MAX_UPLOAD = 4 * 1024 ** 3          # an Apple Health export of many years can pass 1 GB
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+# never from another device, even with a session: creating or unlocking a vault happens at the computer
+REMOTE_NEVER = ("/api/auth/register", "/api/auth/login", "/api/auth/passkey", "/docs", "/redoc", "/openapi.json")
+
+
 class PairStart(BaseModel):
     adapter_id: str
     params: dict = {}
@@ -113,8 +127,10 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
                     transport=tier2_transport)
 
     app = FastAPI(title="Tier 1 Device Ingestion & Local Vault", version="1.2.0")
-    app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["*"],
-                       allow_headers=["Authorization", "Content-Type"])
+    # allow_private_network answers the browser's local-network check (a public https page calling
+    # 127.0.0.1); it is only granted to the origins listed here
+    app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS + settings.allowed_origins, allow_methods=["*"],
+                       allow_headers=["Authorization", "Content-Type"], allow_private_network=True)
     app.state.db, app.state.vault, app.state.engine, app.state.egress = db, vault, engine, egress
     app.state.consent, app.state.registry, app.state.settings = consent, registry, settings
     try:
@@ -123,7 +139,26 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
         import bleak  # noqa: F401
     except ImportError:
         _ble_scan = _ble_listen = None
-    pairing = Pairing(db, engine, registry, ble_scan=_ble_scan, ble_listen=_ble_listen)
+    def phone_address():
+        return {"public_url": settings.public_url, "lan_enabled": settings.lan,
+                "lan_urls": lan_urls(settings.port) if settings.lan else []}
+
+    pairing = Pairing(db, engine, registry, ble_scan=_ble_scan, ble_listen=_ble_listen, vault=vault,
+                      address_fn=phone_address)
+    public_host = urlparse(settings.public_url).netloc.lower() if settings.public_url else None
+
+    @app.middleware("http")
+    async def remote_guard(request: Request, call_next):
+        """With home-network access or a public address on, requests not from this computer may claim a
+        phone code and use the session it gives, and nothing else: no creating or unlocking a vault."""
+        client = (request.client.host if request.client else "") or ""
+        host = (request.headers.get("host") or "").lower()
+        exposed = settings.lan or public_host is not None
+        remote = exposed and (client not in LOOPBACK or (public_host is not None and host == public_host))
+        path = request.url.path
+        if remote and path.startswith(REMOTE_NEVER):
+            return JSONResponse({"detail": "This is only available on the computer that runs the vault."}, 403)
+        return await call_next(request)
     intel = Intelligence(db, registry, engine)
     app.state.pairing, app.state.intel = pairing, intel
 
@@ -431,6 +466,55 @@ def create_app(settings: Settings | None = None, ow_transport=None, tier2_transp
     def pair_check(sid: str, s: Session = Depends(session)):
         try:
             return pairing.check(s, sid)
+        except KeyError as e:
+            _err(e, 404)
+
+    # ------------------------------------------------------------------ phone
+    @app.get("/api/phone/address")
+    def phone_addr(s: Session = Depends(session)):
+        return phone_address()
+
+    @app.post("/api/phone/claim")
+    def phone_claim(b: PhoneClaim):
+        if not (b.token or b.code):
+            _err(ValueError("scan the code, or type the 6 digits shown on the computer"))
+        try:
+            return pairing.claim(b.token, b.code, b.device)
+        except OverflowError as e:
+            _err(e, 429)
+        except PermissionError as e:
+            _err(e, 403)
+
+    @app.put("/api/phone/upload/{cid}")
+    async def phone_upload(cid: str, request: Request, filename: str = "upload", days: int | None = 90,
+                           tz_offset: str | None = None, s: Session = Depends(session)):
+        if days is not None and not (1 <= days <= 36500):
+            _err(ValueError("days must be between 1 and 36500, or left out for everything"))
+        tmp = settings.data_dir / "uploads"
+        tmp.mkdir(parents=True, exist_ok=True)
+        path = tmp / f"{uuid.uuid4()}.part"
+        size = 0
+        try:
+            with path.open("wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_UPLOAD:
+                        raise ValueError("the file is larger than 4 GB")
+                    f.write(chunk)
+            if size == 0:
+                raise ValueError("the upload was empty")
+            return pairing.upload(s, cid, path, Path(filename).name or "upload", days, tz_offset)
+        except KeyError as e:
+            path.unlink(missing_ok=True)
+            _err(e, 404)
+        except ValueError as e:
+            path.unlink(missing_ok=True)
+            _err(e)
+
+    @app.get("/api/phone/upload/{job_id}")
+    def phone_upload_view(job_id: str, s: Session = Depends(session)):
+        try:
+            return pairing.job_view(s, job_id)
         except KeyError as e:
             _err(e, 404)
 

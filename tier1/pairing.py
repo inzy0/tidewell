@@ -4,7 +4,8 @@
     ble        ble:<profile>          scan (Bluetooth) -> you pick a device -> pair -> listen -> check
     oauth      open_wearables:<p>     sign in at the provider -> wait for authorisation -> first sync -> check
     phone      os:healthkit / os:health_connect
-                                      pairing code for the phone bridge -> wait for its first upload -> check
+                                      QR code (or 6-digit code) -> the phone claims it and gets its own
+                                      session -> it sends data (Apple Health export, or a file) -> check
     file       file:import            upload a file -> read it -> check
 
 A session only reports success once readings for the new connection are actually stored in the vault.
@@ -17,7 +18,11 @@ import secrets
 import threading
 import time
 import uuid
+import zipfile
+from collections import deque
+from pathlib import Path
 
+from . import apple_export
 from .adapters.base import AdapterError
 from .timeutil import iso_utc, now_utc
 from .units import METRICS
@@ -29,8 +34,8 @@ STEPS = {
             ("first_sync", "Listen for the first readings"), ("verify", "Check readings arrived")],
     "oauth": [("pair", "Create the link"), ("authorize", "Sign in at the provider"),
               ("first_sync", "First sync"), ("verify", "Check readings arrived")],
-    "phone": [("pair", "Create the link"), ("phone", "Enter the code on your phone"),
-              ("first_sync", "Wait for the phone's first upload"), ("verify", "Check readings arrived")],
+    "phone": [("pair", "Create the link"), ("phone", "Scan the code with your phone"),
+              ("first_sync", "Send data from the phone"), ("verify", "Check readings arrived")],
     "file": [("pair", "Create the link"), ("upload", "Upload a file"), ("first_sync", "Read the file"),
              ("verify", "Check readings arrived")],
 }
@@ -52,12 +57,17 @@ def mode_for(adapter_id: str) -> str:
 
 class Pairing:
     def __init__(self, db, engine, registry, ble_scan=None, ble_listen=None, pace: float = 0.6,
-                 poll_s: float = 3.0, timeout_s: float = 900.0):
+                 poll_s: float = 3.0, timeout_s: float = 900.0, vault=None, address_fn=None):
         self.db, self.engine, self.registry = db, engine, registry
         self.ble_scan, self.ble_listen = ble_scan, ble_listen
         self.pace, self.poll_s, self.timeout_s = pace, poll_s, timeout_s
+        self.vault, self.address_fn = vault, address_fn     # phone pairing: new sessions, reachable address
         self.sessions: dict[str, dict] = {}
         self.lock = threading.RLock()
+        self.sync_lock = threading.Lock()                     # one sync at a time per vault
+        self.fails: deque[float] = deque()                    # wrong phone codes, for throttling
+        self.phone_links: dict[str, str] = {}                 # phone session token -> pairing session id
+        self.jobs: dict[str, dict] = {}
 
     # ------------------------------------------------------------------ public
     def start(self, s, adapter_id: str, params: dict | None = None) -> dict:
@@ -82,7 +92,10 @@ class Pairing:
     def view(self, s, sid: str) -> dict:
         ps = self._get(s, sid)
         with self.lock:
-            return {k: v for k, v in ps.items() if not k.startswith("_") and k != "account_id"}
+            v = {k: v for k, v in ps.items() if not k.startswith("_") and k != "account_id"}
+            v["phone"] = ps.get("_claimed")
+            v["uploads"] = [self.job_view(s, j) for j in ps.get("_jobs", []) if j in self.jobs]
+            return v
 
     def select(self, s, sid: str, address: str) -> dict:
         ps = self._get(s, sid)
@@ -103,6 +116,110 @@ class Pairing:
         if ps["state"] == "running":
             self._finish(ps, "cancelled", "Stopped. Nothing else was changed.")
         return self.view(s, sid)
+
+    # ------------------------------------------------------------------ phone
+    def claim(self, token: str | None, code: str | None, device: str | None) -> dict:
+        """The phone scanned the QR (token) or typed the 6-digit code. No sign-in: possession of a
+        code that an unlocked vault is showing right now is the proof. Wrong guesses are throttled."""
+        if self.vault is None:
+            raise RuntimeError("phone pairing is not set up")
+        now = time.time()
+        with self.lock:
+            while self.fails and self.fails[0] < now - 60:
+                self.fails.popleft()
+            if len(self.fails) >= 10:
+                raise OverflowError("Too many wrong codes. Wait a minute, then scan again.")
+            for ps in self.sessions.values():
+                if ps["mode"] != "phone" or ps["state"] != "running" or ps.get("_claimed") or not ps.get("code"):
+                    continue
+                if (token and secrets.compare_digest(token, ps["_claim"])) or \
+                        (code and secrets.compare_digest(code.strip(), ps["code"])):
+                    ps["_claimed"] = (device or "Phone").strip()[:60] or "Phone"
+                    ps["_check"] = True
+                    ps["qr_url"] = None                     # single use: the code is spent
+                    phone = self.vault.derive_session(ps["_s"])
+                    self.phone_links[phone.token] = ps["session_id"]
+                    return {"token": phone.token, "subject": phone.subject_uid, "connection_id": ps["connection_id"],
+                            "adapter_id": ps["adapter_id"], "name": ps["name"], "expires_at": phone.expires_at}
+            self.fails.append(now)
+        raise PermissionError("That code isn't waiting for a phone. Show a new code on the computer and scan again.")
+
+    def upload(self, s, cid: str, path: Path, filename: str, days: int | None, tz_offset: str | None) -> dict:
+        """Read an uploaded file in the background: an Apple Health export, or a FIT/TCX/CSV/JSON file."""
+        row = self.db.one("SELECT adapter_id FROM device_connections WHERE connection_id=? AND account_id=?",
+                          (cid, s.account_id))
+        if row is None:
+            raise KeyError("no such connection")
+        job = {"job_id": str(uuid.uuid4()), "state": "running", "filename": filename, "kind": None,
+               "read": 0, "stored": None, "error": None, "stats": None, "connection_id": None,
+               "_account": s.account_id}
+        with self.lock:
+            self.jobs[job["job_id"]] = job
+            sid = self.phone_links.get(s.token)
+            if sid and sid in self.sessions:
+                self.sessions[sid].setdefault("_jobs", []).append(job["job_id"])
+        threading.Thread(target=self._do_upload, args=(job, s, cid, row["adapter_id"], path, filename, days, tz_offset),
+                         daemon=True).start()
+        return self.job_view(s, job["job_id"])
+
+    def job_view(self, s, job_id: str) -> dict:
+        job = self.jobs.get(job_id)
+        if job is None or job["_account"] != s.account_id:
+            raise KeyError("no such upload")
+        return {k: v for k, v in job.items() if not k.startswith("_")}
+
+    def _ensure(self, s, adapter_id: str) -> str:
+        r = self.db.one("SELECT connection_id FROM device_connections WHERE account_id=? AND adapter_id=? "
+                        "AND status != 'disconnected' ORDER BY rowid DESC LIMIT 1", (s.account_id, adapter_id))
+        return r["connection_id"] if r else self.engine.create_connection(s, adapter_id, {})["connection_id"]
+
+    def _do_upload(self, job, s, cid, adapter_id, path: Path, filename, days, tz_offset):
+        try:
+            ext = Path(filename).suffix.lower().lstrip(".")
+            head = path.open("rb").read(4096)
+            apple = (zipfile.is_zipfile(path) and ext == "zip") or b"<HealthData" in head or b"HealthData" in head
+            if apple:
+                job["kind"] = "apple_health_export"
+                target = cid if adapter_id == "os:healthkit" else self._ensure(s, "os:healthkit")
+                stats: dict = {}
+                batch: list[dict] = []
+                for p in apple_export.read_export(path, apple_export.cutoff(days), stats):
+                    batch.append(p)
+                    if len(batch) >= 2000:
+                        self.engine.push(s, target, "inbox", batch)
+                        job["read"] += len(batch)
+                        batch = []
+                if batch:
+                    self.engine.push(s, target, "inbox", batch)
+                    job["read"] += len(batch)
+                job["stats"] = stats
+            elif ext in ("csv", "json", "fit", "tcx"):
+                import base64
+                job["kind"] = ext
+                target = cid if adapter_id == "file:import" else self._ensure(s, "file:import")
+                raw = path.read_bytes()
+                item = {"format": ext, "filename": filename, "tz_offset": tz_offset, "device_label": None}
+                if ext == "fit":
+                    item["content_b64"] = base64.b64encode(raw).decode()
+                else:
+                    item["text"] = raw.decode("utf-8-sig")
+                self.engine.push(s, target, "inbox", [item])
+                job["read"] = 1
+            else:
+                raise ValueError("This isn't a file the vault reads. Send the Apple Health export (export.zip), "
+                                 "or a FIT, TCX, CSV or JSON file.")
+            job["connection_id"] = target
+            count = lambda: self.db.one("SELECT COUNT(*) n FROM biometric_events WHERE connection_id=?", (target,))["n"]
+            with self.sync_lock:
+                before = count()
+                self.engine.sync_connection(s, target)
+                # new rows only: a re-sent export updates the same rows (deterministic ids) and adds none
+                job["stored"] = count() - before
+            job["state"] = "done"
+        except Exception as e:  # shown on the phone as it is
+            job["state"], job["error"] = "failed", str(e) or type(e).__name__
+        finally:
+            path.unlink(missing_ok=True)
 
     # ------------------------------------------------------------------ internals
     def _get(self, s, sid):
@@ -166,7 +283,8 @@ class Pairing:
         return r
 
     def _sync(self, ps) -> int:
-        rep = self.engine.sync_connection(ps["_s"], ps["connection_id"]).as_dict()
+        with self.sync_lock:
+            rep = self.engine.sync_connection(ps["_s"], ps["connection_id"]).as_dict()
         return sum(x.get("stored", 0) for x in rep.get("streams", []))
 
     def _readings(self, ps) -> int:
@@ -179,8 +297,11 @@ class Pairing:
 
     def _verify(self, ps):
         self._step(ps, "verify", "active")
+        # a phone's file can land in a sibling connection (file import, HealthKit); count those too
+        cids = [ps["connection_id"]] + sorted({self.jobs[j]["connection_id"] for j in ps.get("_jobs", [])
+                                               if j in self.jobs and self.jobs[j]["connection_id"]} - {ps["connection_id"]})
         rows = self.db.q("SELECT metric, COUNT(*) n, MIN(start_epoch_ms) a, MAX(end_epoch_ms) b FROM biometric_events "
-                         "WHERE connection_id=? GROUP BY metric ORDER BY n DESC", (ps["connection_id"],))
+                         f"WHERE connection_id IN ({','.join('?' * len(cids))}) GROUP BY metric ORDER BY n DESC", cids)
         total = sum(r["n"] for r in rows)
         if total == 0:
             raise _Failed("The device linked, but no readings were stored. Check that its data types are switched on "
@@ -291,11 +412,25 @@ class Pairing:
     def _run_phone(self, ps):
         self._connect(ps, ps["params"])
         ps["code"] = f"{secrets.randbelow(10**6):06d}"
-        self._step(ps, "phone", "active", "Open the Tidewell phone bridge and enter the code with this vault's address")
-        self._wait(ps, lambda: self._inbox(ps) > 0 or self._readings(ps) > 0, "the phone's first upload")
-        self._step(ps, "phone", "done", "Phone linked")
-        self._step(ps, "first_sync", "active")
+        ps["_claim"] = secrets.token_urlsafe(18)
+        addr = self.address_fn() if self.address_fn else {}
+        base = addr.get("public_url") or next(iter(addr.get("lan_urls") or []), None)
+        ps["vault_url"] = base
+        ps["qr_url"] = f"{base}/#/phone?t={ps['_claim']}" if base else None
+        self._step(ps, "phone", "active", "Point the phone's camera at the code" if base else
+                   "Your phone can't reach this vault yet. Turn on home-network access (see beside)")
+        self._wait(ps, lambda: ps.get("_claimed"), "your phone to scan the code")
+        self._step(ps, "phone", "done", f"Linked: {ps['_claimed']}")
+        self._step(ps, "first_sync", "active", "On the phone, send your Health export or a file")
+
+        def sent():
+            jobs = [self.jobs[j] for j in ps.get("_jobs", []) if j in self.jobs]
+            if any(j["state"] == "done" for j in jobs):
+                return True
+            return not any(j["state"] == "running" for j in jobs) and (self._inbox(ps) > 0 or self._readings(ps) > 0)
+        self._wait(ps, sent, "the phone to send data")
         stored = self._sync(ps)
+        stored += sum((self.jobs[j]["stored"] or 0) for j in ps.get("_jobs", []) if j in self.jobs)
         self._step(ps, "first_sync", "done", f"{stored:,} new reading(s)")
         self._verify(ps)
 

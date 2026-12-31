@@ -197,3 +197,28 @@ def test_pair_refuses_until_some_data_type_is_kept(tmp_path):
     assert c.put("/api/consent", json={"hrv_rmssd": {"collect": True, "share": False}}, headers=h).status_code == 200
     v = _until_done(c, h, c.post("/api/pair", json={"adapter_id": "mock:training_watch"}, headers=h).json()["session_id"])
     assert v["state"] == "success" and {m["metric"] for m in v["result"]["metrics"]} == {"hrv_rmssd"}
+
+
+def test_public_site_may_reach_the_local_vault_and_others_may_not(tmp_path):
+    app = __import__("tier1.api", fromlist=["create_app"]).create_app(Settings(data_dir=tmp_path))
+    c = TestClient(app)
+    pre = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Private-Network": "true",
+           "Access-Control-Request-Headers": "content-type"}
+    ok = c.options("/api/auth/register", headers={**pre, "Origin": "https://inzy0.github.io"})
+    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == "https://inzy0.github.io"
+    assert ok.headers.get("access-control-allow-private-network") == "true"
+    bad = c.options("/api/auth/register", headers={**pre, "Origin": "https://evil.example"})
+    # a failed preflight (400, no allow-origin) is what stops the browser; nothing else is needed
+    assert bad.status_code == 400 and "access-control-allow-origin" not in bad.headers
+
+
+def test_env_file_loads_without_overriding(tmp_path, monkeypatch):
+    from tier1.config import load_env_file
+    f = tmp_path / ".env"
+    f.write_text("# comment\nOW_BASE_URL=http://localhost:8000\nexport TIER1_X_TEST='a b'\nTIER1_Y_TEST=from-file\n")
+    monkeypatch.setenv("TIER1_Y_TEST", "from-env")
+    monkeypatch.delenv("OW_BASE_URL", raising=False); monkeypatch.delenv("TIER1_X_TEST", raising=False)
+    assert sorted(load_env_file(f)) == ["OW_BASE_URL", "TIER1_X_TEST"]
+    import os
+    assert os.environ["TIER1_X_TEST"] == "a b" and os.environ["TIER1_Y_TEST"] == "from-env"
+    monkeypatch.delenv("OW_BASE_URL"); monkeypatch.delenv("TIER1_X_TEST")

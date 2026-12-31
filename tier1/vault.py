@@ -98,6 +98,11 @@ class Vault:
         self._sessions[s.token] = s
         return s
 
+    def derive_session(self, s: Session) -> Session:
+        """A second session for the same unlocked account (a paired phone). It ends on its own
+        timer, and locking the vault from the computer does not end it."""
+        return self._new_session(s.account_id, s.subject_uid, s.dek)
+
     def session(self, token: str | None) -> Session:
         s = self._sessions.get(token or "")
         if s is None or s.expires_at < time.time():
